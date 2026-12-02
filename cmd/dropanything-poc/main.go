@@ -1,7 +1,7 @@
 // Command dropanything-poc is the phase-1 proof of concept: a plain CLI (no
 // Wails) that serves the phone web page on the LAN and prints a QR code with a
-// one-time token to the terminal, and stores uploaded files in --out. Hash
-// verification and dedup are added in the following steps.
+// one-time token to the terminal, and stores uploaded files in --out after
+// verifying their hash and skipping content it already has.
 package main
 
 import (
@@ -22,6 +22,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/XinBow99/DropAnything/internal/auth"
+	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 	"github.com/XinBow99/DropAnything/internal/netif"
 	"github.com/XinBow99/DropAnything/internal/server"
@@ -85,7 +86,15 @@ func run() error {
 	fmt.Printf("Output folder: %s\n", out)
 
 	term := &terminal{base: base, invert: opt.qrInvert}
-	uploads, err := upload.New(upload.Config{OutDir: out, OnStored: term.fileStored})
+	index, err := dedup.OpenJSONL(filepath.Join(out, ".dropanything", "index.jsonl"))
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	defer index.Close()
+	fmt.Printf("Known files: %d\n", index.Len())
+
+	uploads, err := upload.New(upload.Config{OutDir: out, Store: index, OnDone: term.uploadDone})
 	if err != nil {
 		ln.Close()
 		return err
@@ -100,6 +109,7 @@ func run() error {
 			Auth:      authMgr,
 			OnConnect: term.deviceConnected,
 			Files:     uploads.Handler(),
+			Index:     index,
 		}),
 		// No ReadTimeout/WriteTimeout: large uploads legitimately take minutes.
 		ReadHeaderTimeout: 10 * time.Second,
@@ -172,10 +182,15 @@ func (t *terminal) deviceConnected(s auth.Session) {
 	fmt.Printf("\n[%s] Device connected: %s (the QR code above is for the next device)\n", s.CreatedAt.Format("15:04:05"), s.Device)
 }
 
-func (t *terminal) fileStored(s upload.Stored) {
+func (t *terminal) uploadDone(r upload.Result) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	fmt.Printf("[%s] Received from %s: %s (%s)\n", time.Now().Format("15:04:05"), s.Device, s.Path, humanBytes(s.Size))
+	now := time.Now().Format("15:04:05")
+	if r.Outcome == upload.Duplicate {
+		fmt.Printf("[%s] Skipped from %s: %s (already on this computer)\n", now, r.Device, r.Name)
+		return
+	}
+	fmt.Printf("[%s] Received from %s: %s (%s, verified)\n", now, r.Device, r.Path, humanBytes(r.Size))
 }
 
 func humanBytes(n int64) string {

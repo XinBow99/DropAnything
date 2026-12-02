@@ -1,10 +1,13 @@
 // Package upload receives files from phones over the tus resumable-upload
 // protocol. Partial uploads live in {outDir}/.dropanything/tmp so that a
-// dropped connection can resume where it stopped; a finished upload is moved
-// (renamed, same volume) into the output folder under a safe, unique name.
+// dropped connection can resume where it stopped. When an upload completes,
+// the server recomputes its BLAKE3 hash, rejects it if it differs from the
+// hash the phone announced, skips it if the same content is already stored,
+// and otherwise moves it (rename, same volume) into the output folder under
+// a safe, unique name and records it in the dedup store.
 //
-// Phase 1 stores files flat in the output folder. Hash verification and
-// dedup (step 4) and the organizer (phase 2) plug into finish().
+// Phase 1 stores files flat in the output folder; the organizer (phase 2)
+// plugs into finish().
 package upload
 
 import (
@@ -16,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/tus/tusd/v2/pkg/filestore"
@@ -24,7 +28,9 @@ import (
 	xslog "golang.org/x/exp/slog" // tusd still uses the x/exp copy of slog
 
 	"github.com/XinBow99/DropAnything/internal/auth"
+	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/fsutil"
+	"github.com/XinBow99/DropAnything/internal/hashutil"
 )
 
 // BasePath is where the tus endpoint is mounted.
@@ -35,43 +41,73 @@ const (
 	MetaName         = "name"
 	MetaMIME         = "mime"
 	MetaLastModified = "lastModified" // milliseconds since the Unix epoch
+	MetaHash         = "hash"         // hashutil format, computed on the phone
 )
 
-// Stored describes a file that was received and moved into place.
-type Stored struct {
-	Name   string // name as sent by the phone
-	Path   string // absolute path on disk
-	Size   int64
-	MIME   string
-	Device string
+// ResultHeader tells the phone how a completed upload was handled, on the
+// response to its final PATCH: ResultStored or ResultDuplicate.
+const (
+	ResultHeader    = "X-DropAnything-Result"
+	ResultStored    = "stored"
+	ResultDuplicate = "duplicate"
+)
+
+// Outcome says what happened to a completed upload.
+type Outcome int
+
+const (
+	Stored Outcome = iota
+	Duplicate
+)
+
+// Result describes a completed upload.
+type Result struct {
+	Outcome Outcome
+	Name    string // name as sent by the phone
+	Path    string // where it was stored (empty for a duplicate)
+	Size    int64
+	MIME    string
+	Hash    string
+	Device  string
 }
 
 // Config configures a Service.
 type Config struct {
 	// OutDir is the output folder. It must exist and be writable.
 	OutDir string
-	// OnStored, if set, is called after each file is moved into place.
-	OnStored func(Stored)
+	// Store records stored files and answers dedup queries. Required.
+	Store dedup.Store
+	// OnDone, if set, is called after each completed upload.
+	OnDone func(Result)
 	// Logger receives errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
 
 // Service owns the tus handler.
 type Service struct {
-	outDir   string
-	tmpDir   string
-	onStored func(Stored)
-	log      *slog.Logger
-	tus      *handler.Handler
+	outDir string
+	tmpDir string
+	store  dedup.Store
+	onDone func(Result)
+	log    *slog.Logger
+	tus    *handler.Handler
+
+	// commitMu makes "is it a duplicate? → move → record" atomic, so two
+	// uploads of the same content finishing together store only one copy.
+	commitMu sync.Mutex
 }
 
 // New prepares the temp folder and the tus handler.
 func New(cfg Config) (*Service, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("upload: Config.Store is required")
+	}
 	s := &Service{
-		outDir:   cfg.OutDir,
-		tmpDir:   filepath.Join(cfg.OutDir, ".dropanything", "tmp"),
-		onStored: cfg.OnStored,
-		log:      cfg.Logger,
+		outDir: cfg.OutDir,
+		tmpDir: filepath.Join(cfg.OutDir, ".dropanything", "tmp"),
+		store:  cfg.Store,
+		onDone: cfg.OnDone,
+		log:    cfg.Logger,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -119,6 +155,8 @@ func (s *Service) validate(hook handler.HookEvent) (handler.HTTPResponse, handle
 		return reject("ERR_CONCAT_UNSUPPORTED", "concatenation is not supported", http.StatusBadRequest)
 	case info.MetaData[MetaName] == "":
 		return reject("ERR_NAME_REQUIRED", "metadata 'name' is required", http.StatusBadRequest)
+	case !hashutil.Valid(info.MetaData[MetaHash]):
+		return reject("ERR_HASH_REQUIRED", "metadata 'hash' must be a lowercase hex BLAKE3-256 digest", http.StatusBadRequest)
 	}
 	// Refuse uploads up front if the output folder went away (e.g. a USB
 	// drive was unplugged) rather than failing after gigabytes were sent.
@@ -127,7 +165,7 @@ func (s *Service) validate(hook handler.HookEvent) (handler.HTTPResponse, handle
 		return reject("ERR_OUTPUT_UNAVAILABLE", "output folder is not available on the computer", http.StatusServiceUnavailable)
 	}
 	// Keep only the metadata we understand.
-	meta := handler.MetaData{MetaName: info.MetaData[MetaName]}
+	meta := handler.MetaData{MetaName: info.MetaData[MetaName], MetaHash: info.MetaData[MetaHash]}
 	for _, k := range []string{MetaMIME, MetaLastModified} {
 		if v, ok := info.MetaData[k]; ok {
 			meta[k] = v
@@ -141,42 +179,99 @@ func reject(code, msg string, status int) (handler.HTTPResponse, handler.FileInf
 }
 
 // finish runs after the last byte arrived and before the client gets its
-// response, so a failure here is reported to the phone.
+// response, so its outcome reaches the phone. Every failure path discards
+// the upload: a retry then finds no upload (404) and starts over, instead of
+// seeing "complete" and stopping.
 func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	info := hook.Upload
 	binPath := info.Storage[filestore.StorageKeyPath]
 	infoPath := info.Storage[filestore.StorageKeyInfoPath]
-	name := info.MetaData[MetaName]
+	res := Result{
+		Name: info.MetaData[MetaName],
+		Size: info.Size,
+		MIME: info.MetaData[MetaMIME],
+		Hash: info.MetaData[MetaHash],
+	}
+	if sess, ok := auth.FromContext(hook.Context); ok {
+		res.Device = sess.Device
+	}
 
-	dst, err := fsutil.MoveUnique(binPath, s.outDir, fsutil.SafeName(name))
+	// Hash outside the lock: it reads the whole file and can take seconds.
+	got, err := hashutil.File(binPath)
 	if err != nil {
-		s.log.Error("store upload", "id", info.ID, "name", name, "err", err)
-		// Drop the upload entirely. The client's retry then finds no upload
-		// (404) and starts over, instead of seeing "complete" and stopping.
+		s.log.Error("hash upload", "id", info.ID, "err", err)
+		s.discard(binPath, infoPath)
+		return handler.HTTPResponse{}, handler.NewError("ERR_STORE_FAILED", "could not read the uploaded file on the computer", http.StatusInternalServerError)
+	}
+	if got != res.Hash {
+		s.log.Warn("hash mismatch", "id", info.ID, "name", res.Name, "want", res.Hash, "got", got)
+		s.discard(binPath, infoPath)
+		// 422: not retried automatically; the phone shows a retry button.
+		return handler.HTTPResponse{}, handler.NewError("ERR_HASH_MISMATCH", "the received file does not match its hash", http.StatusUnprocessableEntity)
+	}
+
+	s.commitMu.Lock()
+	res, err = s.commit(res, binPath)
+	s.commitMu.Unlock()
+	if err != nil {
+		s.log.Error("store upload", "id", info.ID, "name", res.Name, "err", err)
 		s.discard(binPath, infoPath)
 		return handler.HTTPResponse{}, handler.NewError("ERR_STORE_FAILED", "could not save the file on the computer", http.StatusInternalServerError)
+	}
+
+	if res.Outcome == Duplicate {
+		s.discard(binPath)
 	}
 	if err := os.Remove(infoPath); err != nil {
 		s.log.Warn("remove upload info", "path", infoPath, "err", err)
 	}
-	if mtime, ok := parseMillis(info.MetaData[MetaLastModified]); ok {
-		// Keep the phone's timestamp on the file. Cosmetic, so not fatal.
-		if err := os.Chtimes(dst, mtime, mtime); err != nil {
-			s.log.Warn("set file time", "path", dst, "err", err)
+	if res.Outcome == Stored {
+		if mtime, ok := parseMillis(info.MetaData[MetaLastModified]); ok {
+			// Keep the phone's timestamp on the file. Cosmetic, so not fatal.
+			if err := os.Chtimes(res.Path, mtime, mtime); err != nil {
+				s.log.Warn("set file time", "path", res.Path, "err", err)
+			}
 		}
 	}
 
-	if s.onStored != nil {
-		sess, _ := auth.FromContext(hook.Context)
-		s.onStored(Stored{
-			Name:   name,
-			Path:   dst,
-			Size:   info.Size,
-			MIME:   info.MetaData[MetaMIME],
-			Device: sess.Device,
-		})
+	if s.onDone != nil {
+		s.onDone(res)
 	}
-	return handler.HTTPResponse{}, nil
+	result := ResultStored
+	if res.Outcome == Duplicate {
+		result = ResultDuplicate
+	}
+	return handler.HTTPResponse{Header: handler.HTTPHeader{ResultHeader: result}}, nil
+}
+
+// commit decides duplicate-or-store and, if storing, moves the file into
+// place and records it. Callers hold commitMu.
+func (s *Service) commit(res Result, binPath string) (Result, error) {
+	dup, err := s.store.Has(res.Hash)
+	if err != nil {
+		return res, err
+	}
+	if dup {
+		res.Outcome = Duplicate
+		return res, nil
+	}
+
+	dst, err := fsutil.MoveUnique(binPath, s.outDir, fsutil.SafeName(res.Name))
+	if err != nil {
+		return res, err
+	}
+	rec := dedup.Record{Hash: res.Hash, Size: res.Size, Name: res.Name, MIME: res.MIME, Path: dst, StoredAt: time.Now()}
+	if err := s.store.Add(rec); err != nil {
+		// Without a record the file would be invisible to dedup; undo the move
+		// so the phone's retry stores it properly.
+		if rerr := os.Rename(dst, binPath); rerr != nil {
+			s.log.Error("undo move", "path", dst, "err", rerr)
+		}
+		return res, err
+	}
+	res.Outcome = Stored
+	res.Path = dst
+	return res, nil
 }
 
 func (s *Service) discard(paths ...string) {

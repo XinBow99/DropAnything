@@ -4,7 +4,8 @@ import { DetailedError, Upload } from 'tus-js-client';
 
 export interface UploadCallbacks {
   onProgress(sent: number, total: number): void;
-  onSuccess(): void;
+  /** `duplicate` is true when the computer already had this content. */
+  onSuccess(duplicate: boolean): void;
   onError(message: string): void;
 }
 
@@ -12,12 +13,14 @@ const CHUNK_SIZE = 8 * 1024 * 1024;
 // Wait progressively longer between retries; covers a phone briefly losing
 // Wi-Fi or the screen locking for a while.
 const RETRY_DELAYS = [0, 1000, 3000, 5000, 10000, 20000];
+const RESULT_HEADER = 'X-DropAnything-Result';
 
 /**
- * Starts (or resumes, if this browser already sent part of the same file)
- * uploading `file`. Returns the Upload so the caller could abort it.
+ * Starts (or resumes, if this browser already sent part of the same content)
+ * uploading `file`. Resuming is keyed by the content hash, so it works even
+ * after the page was reloaded and the file picked again.
  */
-export async function startUpload(file: File, cb: UploadCallbacks): Promise<Upload> {
+export async function startUpload(file: File, hash: string, cb: UploadCallbacks): Promise<Upload> {
   const upload = new Upload(file, {
     endpoint: '/files/',
     chunkSize: CHUNK_SIZE,
@@ -26,10 +29,12 @@ export async function startUpload(file: File, cb: UploadCallbacks): Promise<Uplo
       name: file.name,
       mime: file.type,
       lastModified: String(file.lastModified),
+      hash,
     },
+    fingerprint: () => Promise.resolve(`dropanything:${hash}`),
     removeFingerprintOnSuccess: true,
     onProgress: cb.onProgress,
-    onSuccess: cb.onSuccess,
+    onSuccess: ({ lastResponse }) => cb.onSuccess(lastResponse.getHeader(RESULT_HEADER) === 'duplicate'),
     onError: (err) => cb.onError(describeError(err)),
   });
 
@@ -44,6 +49,8 @@ function describeError(err: Error): string {
   switch (status) {
     case 401:
       return '連線已失效，請重新掃描電腦上的 QR code';
+    case 422:
+      return '電腦收到的檔案和手機上的不一致，請重傳';
     case 503:
       return '電腦上的輸出資料夾無法使用';
     case undefined:

@@ -24,6 +24,8 @@ type Config struct {
 	// Files is the tus upload handler, served under /files/ to signed-in
 	// phones only. It must strip the /files/ prefix itself.
 	Files http.Handler
+	// Index answers /api/check. If nil, the endpoint is not served.
+	Index HashIndex
 }
 
 type server struct {
@@ -31,6 +33,7 @@ type server struct {
 	auth      *auth.Manager
 	onConnect func(auth.Session)
 	files     http.Handler
+	index     HashIndex
 }
 
 // New returns the root handler.
@@ -39,7 +42,7 @@ func New(cfg Config) http.Handler {
 }
 
 func newServer(cfg Config) *server {
-	return &server{mobile: cfg.Mobile, auth: cfg.Auth, onConnect: cfg.OnConnect, files: cfg.Files}
+	return &server{mobile: cfg.Mobile, auth: cfg.Auth, onConnect: cfg.OnConnect, files: cfg.Files, index: cfg.Index}
 }
 
 func (s *server) routes() http.Handler {
@@ -49,6 +52,9 @@ func (s *server) routes() http.Handler {
 	})
 	mux.Handle("GET /m/", mobileHandler(s.mobile))
 	mux.HandleFunc("POST /api/session", s.handleSession)
+	if s.index != nil {
+		mux.Handle("POST /api/check", s.requireSession(http.HandlerFunc(s.handleCheck)))
+	}
 	if s.files != nil {
 		// tus uses POST, HEAD, PATCH, DELETE and OPTIONS on these paths.
 		mux.Handle("/files/", s.requireSession(s.files))

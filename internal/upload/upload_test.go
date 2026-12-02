@@ -14,22 +14,31 @@ import (
 	"time"
 
 	"github.com/XinBow99/DropAnything/internal/auth"
+	"github.com/XinBow99/DropAnything/internal/dedup"
+	"github.com/XinBow99/DropAnything/internal/hashutil"
 )
 
 type harness struct {
-	t      *testing.T
-	out    string
-	srv    *httptest.Server
-	mu     sync.Mutex
-	stored []Stored
+	t   *testing.T
+	out string
+	srv *httptest.Server
+
+	mu   sync.Mutex
+	done []Result
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, out: t.TempDir()}
-	svc, err := New(Config{OutDir: h.out, OnStored: func(s Stored) {
+	// Index outside h.out: Windows cannot delete a folder holding an open file.
+	store, err := dedup.OpenJSONL(filepath.Join(t.TempDir(), "index.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	svc, err := New(Config{OutDir: h.out, Store: store, OnDone: func(r Result) {
 		h.mu.Lock()
-		h.stored = append(h.stored, s)
+		h.done = append(h.done, r)
 		h.mu.Unlock()
 	}})
 	if err != nil {
@@ -45,6 +54,15 @@ func newHarness(t *testing.T) *harness {
 	h.srv = httptest.NewServer(mux)
 	t.Cleanup(h.srv.Close)
 	return h
+}
+
+func hashOf(t *testing.T, content string) string {
+	t.Helper()
+	sum, err := hashutil.Reader(strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum
 }
 
 func (h *harness) do(method, url string, body io.Reader, headers map[string]string) *http.Response {
@@ -73,7 +91,7 @@ func encodeMeta(meta map[string]string) string {
 	return strings.Join(parts, ",")
 }
 
-// create starts an upload and returns its URL.
+// create starts an upload and returns the response and upload URL.
 func (h *harness) create(size int, meta map[string]string) (*http.Response, string) {
 	h.t.Helper()
 	resp := h.do(http.MethodPost, h.srv.URL+BasePath, nil, map[string]string{
@@ -91,9 +109,13 @@ func (h *harness) patch(url string, offset int, chunk string) *http.Response {
 	})
 }
 
-func (h *harness) upload(name, content string) *http.Response {
+// upload sends content in one PATCH, announcing hash (the real one if empty).
+func (h *harness) upload(name, content, hash string) *http.Response {
 	h.t.Helper()
-	resp, url := h.create(len(content), map[string]string{MetaName: name})
+	if hash == "" {
+		hash = hashOf(h.t, content)
+	}
+	resp, url := h.create(len(content), map[string]string{MetaName: name, MetaHash: hash})
 	if resp.StatusCode != http.StatusCreated {
 		h.t.Fatalf("create %q: %d", name, resp.StatusCode)
 	}
@@ -113,7 +135,22 @@ func (h *harness) tmpEntries() []string {
 	return names
 }
 
-func TestResumableUploadIsStored(t *testing.T) {
+func (h *harness) outFiles() []string {
+	h.t.Helper()
+	entries, err := os.ReadDir(h.out)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+func TestResumableUploadIsVerifiedAndStored(t *testing.T) {
 	h := newHarness(t)
 	content := strings.Repeat("0123456789", 1000)
 	lastModified := time.Date(2026, 11, 30, 8, 15, 0, 0, time.UTC)
@@ -121,6 +158,7 @@ func TestResumableUploadIsStored(t *testing.T) {
 	resp, url := h.create(len(content), map[string]string{
 		MetaName:         "IMG_0001.HEIC",
 		MetaMIME:         "image/heic",
+		MetaHash:         hashOf(t, content),
 		MetaLastModified: strconv.FormatInt(lastModified.UnixMilli(), 10),
 		"unexpected":     "dropped",
 	})
@@ -140,8 +178,9 @@ func TestResumableUploadIsStored(t *testing.T) {
 	if strings.Contains(head.Header.Get("Upload-Metadata"), "unexpected") {
 		t.Error("unknown metadata key was kept")
 	}
-	if r := h.patch(url, half, content[half:]); r.StatusCode != http.StatusNoContent {
-		t.Fatalf("patch 2: %d", r.StatusCode)
+	last := h.patch(url, half, content[half:])
+	if last.StatusCode != http.StatusNoContent || last.Header.Get(ResultHeader) != ResultStored {
+		t.Fatalf("patch 2: %d, %s=%q", last.StatusCode, ResultHeader, last.Header.Get(ResultHeader))
 	}
 
 	dst := filepath.Join(h.out, "IMG_0001.HEIC")
@@ -155,11 +194,11 @@ func TestResumableUploadIsStored(t *testing.T) {
 	if left := h.tmpEntries(); len(left) != 0 {
 		t.Errorf("temp files left behind: %v", left)
 	}
-	if len(h.stored) != 1 {
-		t.Fatalf("OnStored calls = %d, want 1", len(h.stored))
+	if len(h.done) != 1 {
+		t.Fatalf("OnDone calls = %d, want 1", len(h.done))
 	}
-	if s := h.stored[0]; s.Path != dst || s.Size != int64(len(content)) || s.Device != "iPhone" || s.MIME != "image/heic" {
-		t.Errorf("OnStored got %+v", s)
+	if r := h.done[0]; r.Outcome != Stored || r.Path != dst || r.Size != int64(len(content)) || r.Device != "iPhone" || r.MIME != "image/heic" {
+		t.Errorf("OnDone got %+v", r)
 	}
 	// The finished upload is gone from tusd's view.
 	if r := h.do(http.MethodHead, url, nil, nil); r.StatusCode != http.StatusNotFound {
@@ -167,15 +206,70 @@ func TestResumableUploadIsStored(t *testing.T) {
 	}
 }
 
+func TestDuplicateContentIsSkipped(t *testing.T) {
+	h := newHarness(t)
+	if r := h.upload("a.jpg", "same bytes", ""); r.Header.Get(ResultHeader) != ResultStored {
+		t.Fatalf("first upload: %d %q", r.StatusCode, r.Header.Get(ResultHeader))
+	}
+	r := h.upload("renamed copy.jpg", "same bytes", "")
+	if r.StatusCode != http.StatusNoContent || r.Header.Get(ResultHeader) != ResultDuplicate {
+		t.Fatalf("second upload: %d %q", r.StatusCode, r.Header.Get(ResultHeader))
+	}
+	if files := h.outFiles(); len(files) != 1 || files[0] != "a.jpg" {
+		t.Fatalf("output folder = %v, want only a.jpg", files)
+	}
+	if left := h.tmpEntries(); len(left) != 0 {
+		t.Errorf("temp files left behind: %v", left)
+	}
+	if h.done[1].Outcome != Duplicate || h.done[1].Path != "" {
+		t.Errorf("OnDone for duplicate = %+v", h.done[1])
+	}
+}
+
+func TestConcurrentDuplicatesStoreOneCopy(t *testing.T) {
+	h := newHarness(t)
+	const n = 5
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			h.upload("photo"+strconv.Itoa(i)+".jpg", "identical content", "")
+		}()
+	}
+	wg.Wait()
+	if files := h.outFiles(); len(files) != 1 {
+		t.Fatalf("stored %d copies (%v), want 1", len(files), files)
+	}
+}
+
+func TestHashMismatchIsRejected(t *testing.T) {
+	h := newHarness(t)
+	r := h.upload("a.jpg", "what was sent", hashOf(t, "what the phone hashed"))
+	if r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("got %d, want 422", r.StatusCode)
+	}
+	if files := h.outFiles(); len(files) != 0 {
+		t.Fatalf("corrupt upload was stored: %v", files)
+	}
+	if left := h.tmpEntries(); len(left) != 0 {
+		t.Errorf("temp files left behind: %v", left)
+	}
+	if len(h.done) != 0 {
+		t.Error("OnDone called for a rejected upload")
+	}
+}
+
 func TestNameCollisionAndUnsafeNames(t *testing.T) {
 	h := newHarness(t)
-	for _, tc := range []struct{ name, want string }{
+	for i, tc := range []struct{ name, want string }{
 		{"IMG.jpg", "IMG.jpg"},
 		{"IMG.jpg", "IMG_1.jpg"},
 		{"../../evil.txt", "evil.txt"},
 		{"CON.txt", "_CON.txt"},
 	} {
-		if r := h.upload(tc.name, "data"); r.StatusCode != http.StatusNoContent {
+		content := "data " + strconv.Itoa(i) // distinct content, so no dedup
+		if r := h.upload(tc.name, content, ""); r.StatusCode != http.StatusNoContent {
 			t.Fatalf("upload %q: %d", tc.name, r.StatusCode)
 		}
 		if _, err := os.Stat(filepath.Join(h.out, tc.want)); err != nil {
@@ -189,7 +283,7 @@ func TestNameCollisionAndUnsafeNames(t *testing.T) {
 
 func TestEmptyFile(t *testing.T) {
 	h := newHarness(t)
-	resp, _ := h.create(0, map[string]string{MetaName: "empty.txt"})
+	resp, _ := h.create(0, map[string]string{MetaName: "empty.txt", MetaHash: hashOf(t, "")})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create: %d", resp.StatusCode)
 	}
@@ -200,23 +294,30 @@ func TestEmptyFile(t *testing.T) {
 
 func TestRejectedUploads(t *testing.T) {
 	h := newHarness(t)
+	valid := hashOf(t, "x")
 
-	t.Run("missing name", func(t *testing.T) {
-		if r, _ := h.create(10, map[string]string{MetaMIME: "image/jpeg"}); r.StatusCode != http.StatusBadRequest {
-			t.Fatalf("got %d", r.StatusCode)
-		}
-	})
+	for name, meta := range map[string]map[string]string{
+		"missing name":   {MetaHash: valid},
+		"missing hash":   {MetaName: "a.jpg"},
+		"malformed hash": {MetaName: "a.jpg", MetaHash: strings.ToUpper(valid)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if r, _ := h.create(10, meta); r.StatusCode != http.StatusBadRequest {
+				t.Fatalf("got %d", r.StatusCode)
+			}
+		})
+	}
 	t.Run("deferred length", func(t *testing.T) {
 		r := h.do(http.MethodPost, h.srv.URL+BasePath, nil, map[string]string{
 			"Upload-Defer-Length": "1",
-			"Upload-Metadata":     encodeMeta(map[string]string{MetaName: "a"}),
+			"Upload-Metadata":     encodeMeta(map[string]string{MetaName: "a", MetaHash: valid}),
 		})
 		if r.StatusCode != http.StatusBadRequest {
 			t.Fatalf("got %d", r.StatusCode)
 		}
 	})
 	t.Run("download is disabled", func(t *testing.T) {
-		_, url := h.create(4, map[string]string{MetaName: "a.txt"})
+		_, url := h.create(4, map[string]string{MetaName: "a.txt", MetaHash: valid})
 		if r := h.do(http.MethodGet, url, nil, nil); r.StatusCode < 400 {
 			t.Fatalf("GET upload = %d, want an error", r.StatusCode)
 		}
@@ -226,7 +327,7 @@ func TestRejectedUploads(t *testing.T) {
 		if err := os.RemoveAll(h2.out); err != nil {
 			t.Fatal(err)
 		}
-		if r, _ := h2.create(4, map[string]string{MetaName: "a.txt"}); r.StatusCode != http.StatusServiceUnavailable {
+		if r, _ := h2.create(4, map[string]string{MetaName: "a.txt", MetaHash: valid}); r.StatusCode != http.StatusServiceUnavailable {
 			t.Fatalf("got %d, want 503", r.StatusCode)
 		}
 	})

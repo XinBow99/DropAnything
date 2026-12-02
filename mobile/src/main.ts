@@ -1,16 +1,21 @@
-// Phase 1: sign in with the one-time token from the QR code, then pick files
-// and upload them to the computer with resumable (tus) uploads, a few at a
-// time. Hashing and dedup come in the next step.
+// Phase 1: sign in with the one-time token from the QR code, then for each
+// picked file: hash it (BLAKE3, in a worker) → ask the computer whether it
+// already has it → upload only what is missing, with resumable (tus) uploads.
 
+import { ApiError, checkFiles, type CheckFile } from './api';
+import { createHasher } from './hasher';
+import { createBatcher, createLimiter } from './queue';
 import { startUpload } from './upload';
 
-type State = 'waiting' | 'uploading' | 'done' | 'failed';
+type State = 'waiting' | 'hashing' | 'checking' | 'queued' | 'uploading' | 'done' | 'skipped' | 'failed';
 
 interface Item {
   file: File;
   state: State;
+  /** 0–100 for the current phase (hashing or uploading). */
   percent: number;
-  error: string;
+  hash: string;
+  note: string;
   row: Row;
 }
 
@@ -21,13 +26,25 @@ interface Row {
   retry: HTMLButtonElement;
 }
 
-/** Uploads running at once; the spec allows 2–3. */
-const MAX_UPLOADS = 3;
+/** The spec allows hashing 1–2 files and uploading 2–3 at a time. */
+const HASH_CONCURRENCY = 2;
+const UPLOAD_CONCURRENCY = 3;
 
 const items: Item[] = [];
-const queue: Item[] = [];
-let active = 0;
+/** First item seen per hash, to skip the same content picked twice. */
+const byHash = new Map<string, Item>();
+let busy = 0;
 let nextRowId = 0;
+
+const hasher = createHasher(HASH_CONCURRENCY);
+const uploadSlot = createLimiter(UPLOAD_CONCURRENCY);
+const checkHash = createBatcher<Item, boolean>(
+  async (batch) => {
+    const needed = await checkFiles(batch.map(toCheckFile));
+    return batch.map((item) => needed.has(item.hash));
+  },
+  { maxSize: 50, delayMs: 300 },
+);
 
 const listEl = mustGet<HTMLUListElement>('files');
 const summaryEl = mustGet<HTMLParagraphElement>('summary');
@@ -99,7 +116,7 @@ function addFiles(files: File[]): void {
   const fragment = document.createDocumentFragment();
   const added: Item[] = [];
   for (const file of files) {
-    const item: Item = { file, state: 'waiting', percent: 0, error: '', row: createRow(file) };
+    const item: Item = { file, state: 'waiting', percent: 0, hash: '', note: '', row: createRow(file) };
     item.row.retry.addEventListener('click', () => retry(item));
     items.push(item);
     added.push(item);
@@ -109,66 +126,99 @@ function addFiles(files: File[]): void {
   listEl.append(fragment);
   for (const item of added) {
     render(item);
-    queue.push(item);
+    void process(item);
   }
   updateSummary();
-  pump();
 }
 
-// ---- upload queue ----------------------------------------------------------
+// ---- pipeline --------------------------------------------------------------
 
-function pump(): void {
-  while (active < MAX_UPLOADS && queue.length > 0) {
-    const item = queue.shift()!;
-    active++;
-    updateKeepAwake();
-    void run(item).finally(() => {
-      active--;
-      updateKeepAwake();
-      pump();
-    });
+/** Takes one item from wherever it is to done / skipped / failed. */
+async function process(item: Item): Promise<void> {
+  setBusy(+1);
+  try {
+    if (!item.hash) {
+      item.hash = await hasher.hash(item.file, (done, total) => {
+        if (item.state !== 'hashing') setState(item, 'hashing');
+        setPercent(item, total > 0 ? done / total : 1);
+      });
+    }
+
+    const first = byHash.get(item.hash);
+    if (first && first !== item && first.state !== 'failed') {
+      item.note = '和清單中另一個檔案內容相同';
+      setState(item, 'skipped');
+      return;
+    }
+    byHash.set(item.hash, item);
+
+    setState(item, 'checking');
+    if (!(await checkHash(item))) {
+      item.note = '電腦上已經有了';
+      setState(item, 'skipped');
+      return;
+    }
+
+    setState(item, 'queued');
+    const duplicate = await uploadSlot(() => upload(item));
+    if (duplicate) item.note = '電腦上已經有了';
+    setState(item, duplicate ? 'skipped' : 'done');
+  } catch (err) {
+    item.note = err instanceof ApiError || err instanceof UploadError ? err.message : '處理失敗';
+    setState(item, 'failed');
+  } finally {
+    setBusy(-1);
   }
 }
 
-function run(item: Item): Promise<void> {
+class UploadError extends Error {}
+
+function upload(item: Item): Promise<boolean> {
   setState(item, 'uploading');
-  return new Promise((resolve) => {
-    const fail = (message: string): void => {
-      item.error = message;
-      setState(item, 'failed');
-      resolve();
-    };
-    startUpload(item.file, {
-      onProgress(sent, total) {
-        const percent = total > 0 ? Math.floor((sent / total) * 100) : 100;
-        // Touch the DOM only when the visible number changes.
-        if (percent !== item.percent) {
-          item.percent = percent;
-          render(item);
-        }
-      },
-      onSuccess() {
-        setState(item, 'done');
-        resolve();
-      },
-      onError: fail,
-    }).catch(() => fail('無法開始上傳'));
+  return new Promise((resolve, reject) => {
+    startUpload(item.file, item.hash, {
+      onProgress: (sent, total) => setPercent(item, total > 0 ? sent / total : 1),
+      onSuccess: resolve,
+      onError: (message) => reject(new UploadError(message)),
+    }).catch(() => reject(new UploadError('無法開始上傳')));
   });
 }
 
 function retry(item: Item): void {
   if (item.state !== 'failed') return;
-  item.error = '';
-  item.percent = 0;
+  item.note = '';
   setState(item, 'waiting');
-  queue.push(item);
-  pump();
+  void process(item);
 }
 
 function setState(item: Item, state: State): void {
   item.state = state;
+  item.percent = 0;
   render(item);
   updateSummary();
+}
+
+function setPercent(item: Item, fraction: number): void {
+  const percent = Math.floor(fraction * 100);
+  // Touch the DOM only when the visible number changes.
+  if (percent === item.percent) return;
+  item.percent = percent;
+  render(item);
+}
+
+function setBusy(delta: number): void {
+  busy += delta;
+  keepAwakeEl.hidden = busy === 0;
+}
+
+function toCheckFile(item: Item): CheckFile {
+  return {
+    hash: item.hash,
+    size: item.file.size,
+    name: item.file.name,
+    mime: item.file.type,
+    lastModified: item.file.lastModified,
+  };
 }
 
 // ---- rendering -------------------------------------------------------------
@@ -210,38 +260,41 @@ function createRow(file: File): Row {
 
 const STATUS_TEXT: Record<State, string> = {
   waiting: '等待',
+  hashing: '計算中',
+  checking: '檢查中',
+  queued: '等待上傳',
   uploading: '上傳中',
   done: '完成',
+  skipped: '跳過',
   failed: '失敗',
 };
 
 function render(item: Item): void {
   const { row, state } = item;
+  const withPercent = state === 'hashing' || state === 'uploading';
   row.li.dataset.state = state;
-  row.status.textContent = state === 'uploading' ? `上傳中 ${item.percent}%` : STATUS_TEXT[state];
-  row.progress.hidden = state !== 'uploading';
+  row.status.textContent =
+    withPercent ? `${STATUS_TEXT[state]} ${item.percent}%`
+    : item.note ? `${STATUS_TEXT[state]}：${item.note}`
+    : STATUS_TEXT[state];
+  row.progress.hidden = !withPercent;
   row.progress.value = item.percent;
   row.retry.hidden = state !== 'failed';
-  if (state === 'failed') {
-    row.status.textContent = `失敗：${item.error}`;
-  }
 }
 
 function updateSummary(): void {
-  const counts: Record<State, number> = { waiting: 0, uploading: 0, done: 0, failed: 0 };
+  const counts = { done: 0, skipped: 0, failed: 0, pending: 0 };
   let total = 0;
   for (const item of items) {
-    counts[item.state]++;
     total += item.file.size;
+    if (item.state === 'done' || item.state === 'skipped' || item.state === 'failed') counts[item.state]++;
+    else counts.pending++;
   }
   const parts = [`已選 ${items.length} 個檔案，共 ${formatBytes(total)}`, `完成 ${counts.done}`];
-  if (counts.uploading + counts.waiting > 0) parts.push(`剩下 ${counts.uploading + counts.waiting}`);
+  if (counts.skipped > 0) parts.push(`跳過 ${counts.skipped}`);
+  if (counts.pending > 0) parts.push(`剩下 ${counts.pending}`);
   if (counts.failed > 0) parts.push(`失敗 ${counts.failed}`);
   summaryEl.textContent = parts.join('，');
-}
-
-function updateKeepAwake(): void {
-  keepAwakeEl.hidden = active === 0;
 }
 
 function formatBytes(bytes: number): string {
