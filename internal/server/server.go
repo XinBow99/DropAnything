@@ -1,6 +1,7 @@
 // Package server builds the HTTP handler the phone talks to: the embedded
-// mobile web page under /m/ and, in later steps, the /api and tus endpoints.
-// It only routes and sets headers; the work lives in the other packages.
+// mobile web page under /m/, the session endpoint, and (in later steps) the
+// upload API. It only routes, authenticates and sets headers; the work lives
+// in the other packages.
 package server
 
 import (
@@ -8,21 +9,43 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+
+	"github.com/XinBow99/DropAnything/internal/auth"
 )
 
 // Config holds what the handler needs.
 type Config struct {
 	// Mobile is the built mobile web app (index.html at its root).
 	Mobile fs.FS
+	// Auth issues tokens and tracks sessions. Required.
+	Auth *auth.Manager
+	// OnConnect, if set, is called after a phone redeems a token.
+	OnConnect func(auth.Session)
+}
+
+type server struct {
+	mobile    fs.FS
+	auth      *auth.Manager
+	onConnect func(auth.Session)
 }
 
 // New returns the root handler.
 func New(cfg Config) http.Handler {
+	return newServer(cfg).routes()
+}
+
+func newServer(cfg Config) *server {
+	return &server{mobile: cfg.Mobile, auth: cfg.Auth, onConnect: cfg.OnConnect}
+}
+
+func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/m/", http.StatusFound)
 	})
-	mux.Handle("GET /m/", mobileHandler(cfg.Mobile))
+	mux.Handle("GET /m/", mobileHandler(s.mobile))
+	mux.HandleFunc("POST /api/session", s.handleSession)
+	// Endpoints added in later steps are wrapped with s.requireSession.
 	return securityHeaders(mux)
 }
 

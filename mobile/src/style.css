@@ -96,3 +96,23 @@ h1 {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+
+.connection {
+  margin-block: 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.connection[data-state="error"] {
+  background: color-mix(in srgb, #d93025 18%, transparent);
+}
+
+.connection[data-state="ok"] {
+  background: color-mix(in srgb, #188038 16%, transparent);
+}
+
+.pickers button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

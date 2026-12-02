@@ -1,6 +1,7 @@
 // Command dropanything-poc is the phase-1 proof of concept: a plain CLI (no
-// Wails) that serves the phone web page on the LAN and prints a QR code to the
-// terminal. Upload, resume and dedup are added in the following steps.
+// Wails) that serves the phone web page on the LAN and prints a QR code with a
+// one-time token to the terminal. Upload, resume and dedup are added in the
+// following steps.
 package main
 
 import (
@@ -14,11 +15,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/skip2/go-qrcode"
 
+	"github.com/XinBow99/DropAnything/internal/auth"
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 	"github.com/XinBow99/DropAnything/internal/netif"
 	"github.com/XinBow99/DropAnything/internal/server"
@@ -76,16 +79,21 @@ func run() error {
 		return fmt.Errorf("listen on port %d (try --port): %w", opt.port, err)
 	}
 
-	url := fmt.Sprintf("http://%s/m/", net.JoinHostPort(chosen.IP.String(), strconv.Itoa(opt.port)))
+	base := fmt.Sprintf("http://%s/m/", net.JoinHostPort(chosen.IP.String(), strconv.Itoa(opt.port)))
 	printInterfaces(ifaces, chosen)
-	if err := printQR(url, opt.qrInvert); err != nil {
-		ln.Close()
-		return err
-	}
-	fmt.Printf("\nOutput folder: %s\nOpen on your phone: %s\nPress Ctrl+C to stop.\n", out, url)
+	fmt.Printf("Output folder: %s\n", out)
+
+	term := &terminal{base: base, invert: opt.qrInvert}
+	authMgr := auth.New(auth.Options{OnRotate: term.showQR})
+	tok, exp := authMgr.Token()
+	term.showQR(tok, exp)
 
 	srv := &http.Server{
-		Handler: server.New(server.Config{Mobile: mobile.Dist()}),
+		Handler: server.New(server.Config{
+			Mobile:    mobile.Dist(),
+			Auth:      authMgr,
+			OnConnect: term.deviceConnected,
+		}),
 		// No ReadTimeout/WriteTimeout: large uploads legitimately take minutes.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -93,6 +101,7 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go authMgr.Run(ctx)
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -127,11 +136,31 @@ func printInterfaces(list []netif.Interface, chosen netif.Interface) {
 	fmt.Println()
 }
 
-func printQR(url string, invert bool) error {
+// terminal serialises output: token rotations and connections arrive from
+// different goroutines.
+type terminal struct {
+	mu     sync.Mutex
+	base   string
+	invert bool
+}
+
+func (t *terminal) showQR(token string, expires time.Time) {
+	url := t.base + "?t=" + token
 	qr, err := qrcode.New(url, qrcode.Medium)
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if err != nil {
-		return fmt.Errorf("make QR code: %w", err)
+		fmt.Fprintln(os.Stderr, "error: make QR code:", err)
+		return
 	}
-	fmt.Print(qr.ToSmallString(invert))
-	return nil
+	fmt.Println()
+	fmt.Print(qr.ToSmallString(t.invert))
+	fmt.Printf("Scan with your phone, or open: %s\n", url)
+	fmt.Printf("This QR code works once and expires at %s. Press Ctrl+C to stop.\n", expires.Format("15:04:05"))
+}
+
+func (t *terminal) deviceConnected(s auth.Session) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fmt.Printf("\n[%s] Device connected: %s (the QR code above is for the next device)\n", s.CreatedAt.Format("15:04:05"), s.Device)
 }

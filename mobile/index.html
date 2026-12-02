@@ -12,10 +12,11 @@
   <main>
     <h1>DropAnything</h1>
     <p class="lead">選擇要傳到電腦的檔案</p>
+    <p id="connection" class="connection" role="status">正在連線到電腦…</p>
 
     <div class="pickers">
-      <button type="button" id="pick-media">照片／影片</button>
-      <button type="button" id="pick-any">任何檔案</button>
+      <button type="button" id="pick-media" disabled>照片／影片</button>
+      <button type="button" id="pick-any" disabled>任何檔案</button>
     </div>
     <!-- Hidden on purpose: the buttons above are the accessible controls. -->
     <input type="file" id="input-media" accept="image/*,video/*" multiple hidden>

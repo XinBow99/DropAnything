@@ -139,9 +139,9 @@ func usable(ip netip.Addr) bool {
 }
 
 var (
-	iPhoneTether   = netip.MustParsePrefix("172.20.10.0/28")  // iPhone hotspot and USB
-	androidUSB     = netip.MustParsePrefix("192.168.42.0/24") // older Android USB tethering
-	androidHotspot = netip.MustParsePrefix("192.168.43.0/24") // older Android hotspot
+	iPhoneTether   = netip.MustParsePrefix("172.20.10.0/28")   // iPhone hotspot and USB
+	androidUSB     = netip.MustParsePrefix("192.168.42.0/24")  // older Android USB tethering
+	androidHotspot = netip.MustParsePrefix("192.168.43.0/24")  // older Android hotspot
 	windowsICS     = netip.MustParsePrefix("192.168.137.0/24") // Windows Mobile Hotspot / ICS host
 )
 
