@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/XinBow99/DropAnything/internal/auth"
 	"github.com/XinBow99/DropAnything/internal/hashutil"
 )
 
@@ -68,6 +69,9 @@ func (s *server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		if !have {
 			needed = append(needed, f.Hash)
 		}
+	}
+	if sess, ok := auth.FromContext(r.Context()); ok {
+		s.progress.Skipped(sess.ID, len(seen)-len(needed))
 	}
 	writeJSON(w, http.StatusOK, checkResponse{Needed: needed})
 }

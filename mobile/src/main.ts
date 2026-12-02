@@ -1,8 +1,14 @@
 // Phase 1: sign in with the one-time token from the QR code, then for each
 // picked file: hash it (BLAKE3, in a worker) → ask the computer whether it
 // already has it → upload only what is missing, with resumable (tus) uploads.
+//
+// Phones suspend pages that are locked or in the background, which breaks
+// uploads in flight. When the page comes back (or the network does), stalled
+// uploads are restarted from the server's offset and network failures are
+// retried automatically.
 
-import { ApiError, checkFiles, type CheckFile } from './api';
+import type { Upload } from 'tus-js-client';
+import { ApiError, checkFiles, getStatus, type CheckFile } from './api';
 import { createHasher } from './hasher';
 import { createBatcher, createLimiter } from './queue';
 import { startUpload } from './upload';
@@ -17,7 +23,18 @@ interface Item {
   hash: string;
   note: string;
   row: Row;
+  /** The running tus upload, while uploading. */
+  tus?: Upload;
+  /** Last time the upload made progress (ms since epoch). */
+  lastActivity: number;
+  /** Failed for a reason that retrying may fix (network, server busy). */
+  retryable: boolean;
 }
+
+/** When the page returns to the foreground, restart uploads idle this long. */
+const RESUME_IDLE_MS = 5_000;
+/** While visible, restart an upload that made no progress for this long. */
+const STALL_MS = 60_000;
 
 interface Row {
   li: HTMLLIElement;
@@ -56,6 +73,7 @@ const pickerButtons = [
 ];
 
 void connect();
+wireResume();
 
 // ---- sign-in ---------------------------------------------------------------
 
@@ -85,6 +103,7 @@ async function connect(): Promise<void> {
   if (res.ok) {
     setConnection('ok', '已連線，可以選擇檔案。');
     for (const button of pickerButtons) button.disabled = false;
+    void showEarlierProgress();
   } else if (res.status === 401) {
     setConnection('error', 'QR code 已失效，請重新掃描電腦上的 QR code。');
   } else {
@@ -95,6 +114,55 @@ async function connect(): Promise<void> {
 function setConnection(state: 'ok' | 'error', message: string): void {
   connectionEl.dataset.state = state;
   connectionEl.textContent = message;
+}
+
+/** After a page reload the list is empty; say what this session already did. */
+async function showEarlierProgress(): Promise<void> {
+  try {
+    const status = await getStatus();
+    if (status.stored + status.skipped + status.failed === 0) return;
+    const parts = [`電腦已收到 ${status.stored} 個`, `跳過 ${status.skipped} 個`];
+    if (status.failed > 0) parts.push(`失敗 ${status.failed} 個`);
+    setConnection('ok', `已連線，可以選擇檔案。這次連線${parts.join('、')}。`);
+  } catch {
+    // Purely informational; ignore.
+  }
+}
+
+// ---- resuming after the phone was locked or offline --------------------------
+
+function wireResume(): void {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resumeAll();
+  });
+  window.addEventListener('online', resumeAll);
+  // Coming back from the back/forward cache restores the page without reloading it.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) resumeAll();
+  });
+  // A connection can also hang silently while the page stays visible.
+  setInterval(() => {
+    if (document.visibilityState === 'visible') restartStalled(STALL_MS);
+  }, 15_000);
+}
+
+function resumeAll(): void {
+  restartStalled(RESUME_IDLE_MS);
+  for (const item of items) {
+    if (item.state === 'failed' && item.retryable) retry(item);
+  }
+}
+
+/** Restarts uploads that made no progress for `idleMs`; tus continues from the server's offset. */
+function restartStalled(idleMs: number): void {
+  const now = Date.now();
+  for (const item of items) {
+    const upload = item.tus;
+    if (item.state !== 'uploading' || !upload || now - item.lastActivity < idleMs) continue;
+    item.lastActivity = now;
+    // abort() also cancels a pending retry timer, so start() runs right away.
+    void upload.abort().finally(() => upload.start());
+  }
 }
 
 // ---- picking ---------------------------------------------------------------
@@ -116,7 +184,16 @@ function addFiles(files: File[]): void {
   const fragment = document.createDocumentFragment();
   const added: Item[] = [];
   for (const file of files) {
-    const item: Item = { file, state: 'waiting', percent: 0, hash: '', note: '', row: createRow(file) };
+    const item: Item = {
+      file,
+      state: 'waiting',
+      percent: 0,
+      hash: '',
+      note: '',
+      row: createRow(file),
+      lastActivity: 0,
+      retryable: false,
+    };
     item.row.retry.addEventListener('click', () => retry(item));
     items.push(item);
     added.push(item);
@@ -164,29 +241,55 @@ async function process(item: Item): Promise<void> {
     if (duplicate) item.note = '電腦上已經有了';
     setState(item, duplicate ? 'skipped' : 'done');
   } catch (err) {
-    item.note = err instanceof ApiError || err instanceof UploadError ? err.message : '處理失敗';
+    if (err instanceof UploadError) {
+      item.note = err.message;
+      item.retryable = err.retryable;
+    } else if (err instanceof ApiError) {
+      item.note = err.message;
+      item.retryable = err.status === 0 || err.status >= 500;
+    } else {
+      item.note = '處理失敗';
+      item.retryable = false;
+    }
     setState(item, 'failed');
   } finally {
     setBusy(-1);
   }
 }
 
-class UploadError extends Error {}
+class UploadError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+  }
+}
 
 function upload(item: Item): Promise<boolean> {
+  item.lastActivity = Date.now();
   setState(item, 'uploading');
-  return new Promise((resolve, reject) => {
+  return new Promise<boolean>((resolve, reject) => {
     startUpload(item.file, item.hash, {
-      onProgress: (sent, total) => setPercent(item, total > 0 ? sent / total : 1),
+      onProgress: (sent, total) => {
+        item.lastActivity = Date.now();
+        setPercent(item, total > 0 ? sent / total : 1);
+      },
       onSuccess: resolve,
-      onError: (message) => reject(new UploadError(message)),
-    }).catch(() => reject(new UploadError('無法開始上傳')));
+      onError: (message, retryable) => reject(new UploadError(message, retryable)),
+    }).then(
+      (tus) => (item.tus = tus),
+      () => reject(new UploadError('無法開始上傳', true)),
+    );
+  }).finally(() => {
+    item.tus = undefined;
   });
 }
 
 function retry(item: Item): void {
   if (item.state !== 'failed') return;
   item.note = '';
+  item.retryable = false;
   setState(item, 'waiting');
   void process(item);
 }

@@ -6,7 +6,8 @@ export interface UploadCallbacks {
   onProgress(sent: number, total: number): void;
   /** `duplicate` is true when the computer already had this content. */
   onSuccess(duplicate: boolean): void;
-  onError(message: string): void;
+  /** `retryable` is true for network and server trouble, false for errors retrying will not fix. */
+  onError(message: string, retryable: boolean): void;
 }
 
 const CHUNK_SIZE = 8 * 1024 * 1024;
@@ -35,7 +36,10 @@ export async function startUpload(file: File, hash: string, cb: UploadCallbacks)
     removeFingerprintOnSuccess: true,
     onProgress: cb.onProgress,
     onSuccess: ({ lastResponse }) => cb.onSuccess(lastResponse.getHeader(RESULT_HEADER) === 'duplicate'),
-    onError: (err) => cb.onError(describeError(err)),
+    onError: (err) => {
+      const status = err instanceof DetailedError ? err.originalResponse?.getStatus() : undefined;
+      cb.onError(describeError(status), status === undefined || status === 0 || status >= 500);
+    },
   });
 
   const previous = await upload.findPreviousUploads();
@@ -44,8 +48,7 @@ export async function startUpload(file: File, hash: string, cb: UploadCallbacks)
   return upload;
 }
 
-function describeError(err: Error): string {
-  const status = err instanceof DetailedError ? err.originalResponse?.getStatus() : undefined;
+function describeError(status: number | undefined): string {
   switch (status) {
     case 401:
       return '連線已失效，請重新掃描電腦上的 QR code';

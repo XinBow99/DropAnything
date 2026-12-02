@@ -17,6 +17,22 @@ export interface CheckFile {
   lastModified: number;
 }
 
+export interface Status {
+  device: string;
+  connectedAt: string;
+  stored: number;
+  skipped: number;
+  failed: number;
+  storedBytes: number;
+}
+
+/** What the computer did with this session's files so far. */
+export async function getStatus(): Promise<Status> {
+  const res = await fetch('/api/status');
+  if (!res.ok) throw new ApiError(res.status, `狀態查詢失敗（${res.status}）`);
+  return (await res.json()) as Status;
+}
+
 /** Returns the hashes the computer does not have yet (i.e. must be uploaded). */
 export async function checkFiles(files: CheckFile[]): Promise<Set<string>> {
   let res: Response;

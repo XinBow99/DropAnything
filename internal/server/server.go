@@ -1,7 +1,7 @@
 // Package server builds the HTTP handler the phone talks to: the embedded
-// mobile web page under /m/, the session endpoint, and (in later steps) the
-// upload API. It only routes, authenticates and sets headers; the work lives
-// in the other packages.
+// mobile web page under /m/, the session endpoint, /api/check, /api/status
+// and the tus upload endpoint. It only routes, authenticates and sets
+// headers; the work lives in the other packages.
 package server
 
 import (
@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/XinBow99/DropAnything/internal/auth"
+	"github.com/XinBow99/DropAnything/internal/progress"
 )
 
 // Config holds what the handler needs.
@@ -26,6 +27,9 @@ type Config struct {
 	Files http.Handler
 	// Index answers /api/check. If nil, the endpoint is not served.
 	Index HashIndex
+	// Progress holds per-session counters for /api/status. /api/check adds
+	// the files it reports as already present. Defaults to a fresh Tracker.
+	Progress *progress.Tracker
 }
 
 type server struct {
@@ -34,6 +38,7 @@ type server struct {
 	onConnect func(auth.Session)
 	files     http.Handler
 	index     HashIndex
+	progress  *progress.Tracker
 }
 
 // New returns the root handler.
@@ -42,7 +47,18 @@ func New(cfg Config) http.Handler {
 }
 
 func newServer(cfg Config) *server {
-	return &server{mobile: cfg.Mobile, auth: cfg.Auth, onConnect: cfg.OnConnect, files: cfg.Files, index: cfg.Index}
+	s := &server{
+		mobile:    cfg.Mobile,
+		auth:      cfg.Auth,
+		onConnect: cfg.OnConnect,
+		files:     cfg.Files,
+		index:     cfg.Index,
+		progress:  cfg.Progress,
+	}
+	if s.progress == nil {
+		s.progress = &progress.Tracker{}
+	}
+	return s
 }
 
 func (s *server) routes() http.Handler {
@@ -52,6 +68,7 @@ func (s *server) routes() http.Handler {
 	})
 	mux.Handle("GET /m/", mobileHandler(s.mobile))
 	mux.HandleFunc("POST /api/session", s.handleSession)
+	mux.Handle("GET /api/status", s.requireSession(http.HandlerFunc(s.handleStatus)))
 	if s.index != nil {
 		mux.Handle("POST /api/check", s.requireSession(http.HandlerFunc(s.handleCheck)))
 	}

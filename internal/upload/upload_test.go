@@ -23,8 +23,9 @@ type harness struct {
 	out string
 	srv *httptest.Server
 
-	mu   sync.Mutex
-	done []Result
+	mu     sync.Mutex
+	done   []Result
+	failed []Failure
 }
 
 func newHarness(t *testing.T) *harness {
@@ -36,11 +37,20 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	svc, err := New(Config{OutDir: h.out, Store: store, OnDone: func(r Result) {
-		h.mu.Lock()
-		h.done = append(h.done, r)
-		h.mu.Unlock()
-	}})
+	svc, err := New(Config{
+		OutDir: h.out,
+		Store:  store,
+		OnDone: func(r Result) {
+			h.mu.Lock()
+			h.done = append(h.done, r)
+			h.mu.Unlock()
+		},
+		OnFailed: func(f Failure) {
+			h.mu.Lock()
+			h.failed = append(h.failed, f)
+			h.mu.Unlock()
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +207,7 @@ func TestResumableUploadIsVerifiedAndStored(t *testing.T) {
 	if len(h.done) != 1 {
 		t.Fatalf("OnDone calls = %d, want 1", len(h.done))
 	}
-	if r := h.done[0]; r.Outcome != Stored || r.Path != dst || r.Size != int64(len(content)) || r.Device != "iPhone" || r.MIME != "image/heic" {
+	if r := h.done[0]; r.Outcome != Stored || r.Path != dst || r.Size != int64(len(content)) || r.Device != "iPhone" || r.SessionID != "s1" || r.MIME != "image/heic" {
 		t.Errorf("OnDone got %+v", r)
 	}
 	// The finished upload is gone from tusd's view.
@@ -254,6 +264,9 @@ func TestHashMismatchIsRejected(t *testing.T) {
 	}
 	if left := h.tmpEntries(); len(left) != 0 {
 		t.Errorf("temp files left behind: %v", left)
+	}
+	if len(h.failed) != 1 || h.failed[0].Reason != "hash mismatch" || h.failed[0].SessionID != "s1" || h.failed[0].Name != "a.jpg" {
+		t.Errorf("OnFailed calls = %+v", h.failed)
 	}
 	if len(h.done) != 0 {
 		t.Error("OnDone called for a rejected upload")

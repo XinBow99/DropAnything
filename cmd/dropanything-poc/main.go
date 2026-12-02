@@ -25,6 +25,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 	"github.com/XinBow99/DropAnything/internal/netif"
+	"github.com/XinBow99/DropAnything/internal/progress"
 	"github.com/XinBow99/DropAnything/internal/server"
 	"github.com/XinBow99/DropAnything/internal/upload"
 	"github.com/XinBow99/DropAnything/mobile"
@@ -94,7 +95,23 @@ func run() error {
 	defer index.Close()
 	fmt.Printf("Known files: %d\n", index.Len())
 
-	uploads, err := upload.New(upload.Config{OutDir: out, Store: index, OnDone: term.uploadDone})
+	tracker := &progress.Tracker{}
+	uploads, err := upload.New(upload.Config{
+		OutDir: out,
+		Store:  index,
+		OnDone: func(r upload.Result) {
+			if r.Outcome == upload.Duplicate {
+				tracker.Skipped(r.SessionID, 1)
+			} else {
+				tracker.Stored(r.SessionID, r.Size)
+			}
+			term.uploadDone(r)
+		},
+		OnFailed: func(f upload.Failure) {
+			tracker.Failed(f.SessionID)
+			term.uploadFailed(f)
+		},
+	})
 	if err != nil {
 		ln.Close()
 		return err
@@ -110,6 +127,7 @@ func run() error {
 			OnConnect: term.deviceConnected,
 			Files:     uploads.Handler(),
 			Index:     index,
+			Progress:  tracker,
 		}),
 		// No ReadTimeout/WriteTimeout: large uploads legitimately take minutes.
 		ReadHeaderTimeout: 10 * time.Second,
@@ -204,4 +222,10 @@ func humanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func (t *terminal) uploadFailed(f upload.Failure) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fmt.Printf("[%s] FAILED from %s: %s (%s)\n", time.Now().Format("15:04:05"), f.Device, f.Name, f.Reason)
 }

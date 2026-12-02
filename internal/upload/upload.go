@@ -69,6 +69,16 @@ type Result struct {
 	MIME    string
 	Hash    string
 	Device  string
+	// SessionID identifies the phone's session (empty outside a session).
+	SessionID string
+}
+
+// Failure describes a completed upload that could not be saved.
+type Failure struct {
+	Name      string
+	Reason    string
+	Device    string
+	SessionID string
 }
 
 // Config configures a Service.
@@ -79,18 +89,22 @@ type Config struct {
 	Store dedup.Store
 	// OnDone, if set, is called after each completed upload.
 	OnDone func(Result)
+	// OnFailed, if set, is called when a completed upload is rejected or
+	// cannot be saved.
+	OnFailed func(Failure)
 	// Logger receives errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
 
 // Service owns the tus handler.
 type Service struct {
-	outDir string
-	tmpDir string
-	store  dedup.Store
-	onDone func(Result)
-	log    *slog.Logger
-	tus    *handler.Handler
+	outDir   string
+	tmpDir   string
+	store    dedup.Store
+	onDone   func(Result)
+	onFailed func(Failure)
+	log      *slog.Logger
+	tus      *handler.Handler
 
 	// commitMu makes "is it a duplicate? → move → record" atomic, so two
 	// uploads of the same content finishing together store only one copy.
@@ -103,11 +117,12 @@ func New(cfg Config) (*Service, error) {
 		return nil, errors.New("upload: Config.Store is required")
 	}
 	s := &Service{
-		outDir: cfg.OutDir,
-		tmpDir: filepath.Join(cfg.OutDir, ".dropanything", "tmp"),
-		store:  cfg.Store,
-		onDone: cfg.OnDone,
-		log:    cfg.Logger,
+		outDir:   cfg.OutDir,
+		tmpDir:   filepath.Join(cfg.OutDir, ".dropanything", "tmp"),
+		store:    cfg.Store,
+		onDone:   cfg.OnDone,
+		onFailed: cfg.OnFailed,
+		log:      cfg.Logger,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -194,20 +209,26 @@ func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	}
 	if sess, ok := auth.FromContext(hook.Context); ok {
 		res.Device = sess.Device
+		res.SessionID = sess.ID
+	}
+	fail := func(reason string, err handler.Error) (handler.HTTPResponse, error) {
+		s.discard(binPath, infoPath)
+		if s.onFailed != nil {
+			s.onFailed(Failure{Name: res.Name, Reason: reason, Device: res.Device, SessionID: res.SessionID})
+		}
+		return handler.HTTPResponse{}, err
 	}
 
 	// Hash outside the lock: it reads the whole file and can take seconds.
 	got, err := hashutil.File(binPath)
 	if err != nil {
 		s.log.Error("hash upload", "id", info.ID, "err", err)
-		s.discard(binPath, infoPath)
-		return handler.HTTPResponse{}, handler.NewError("ERR_STORE_FAILED", "could not read the uploaded file on the computer", http.StatusInternalServerError)
+		return fail("could not read the upload", handler.NewError("ERR_STORE_FAILED", "could not read the uploaded file on the computer", http.StatusInternalServerError))
 	}
 	if got != res.Hash {
 		s.log.Warn("hash mismatch", "id", info.ID, "name", res.Name, "want", res.Hash, "got", got)
-		s.discard(binPath, infoPath)
 		// 422: not retried automatically; the phone shows a retry button.
-		return handler.HTTPResponse{}, handler.NewError("ERR_HASH_MISMATCH", "the received file does not match its hash", http.StatusUnprocessableEntity)
+		return fail("hash mismatch", handler.NewError("ERR_HASH_MISMATCH", "the received file does not match its hash", http.StatusUnprocessableEntity))
 	}
 
 	s.commitMu.Lock()
@@ -215,8 +236,7 @@ func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	s.commitMu.Unlock()
 	if err != nil {
 		s.log.Error("store upload", "id", info.ID, "name", res.Name, "err", err)
-		s.discard(binPath, infoPath)
-		return handler.HTTPResponse{}, handler.NewError("ERR_STORE_FAILED", "could not save the file on the computer", http.StatusInternalServerError)
+		return fail("could not save", handler.NewError("ERR_STORE_FAILED", "could not save the file on the computer", http.StatusInternalServerError))
 	}
 
 	if res.Outcome == Duplicate {
