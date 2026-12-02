@@ -1,161 +1,90 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Components use the semantic names (bg-canvas, text-muted,
+ * bg-accent, ...) so light and dark mode are switched here only.
+ */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
-  line-height: 1.5;
-  --accent: #0b57d0;
-  --muted: color-mix(in srgb, currentColor 65%, transparent);
-  --line: color-mix(in srgb, currentColor 18%, transparent);
-}
 
-body {
-  margin: 0;
-}
+  --canvas: #ffffff;
+  --surface: #f4f4f5; /* cards, icon tiles, secondary buttons */
+  --line: #e4e4e7;
+  --ink: #18181b;
+  --muted: #71717a;
+  --accent: #2563eb;
+  --accent-ink: #ffffff;
+  --success: #16a34a;
+  --danger: #dc2626;
 
-main {
-  max-inline-size: 40rem;
-  margin-inline: auto;
-  padding: 1.5rem 1rem 3rem;
-}
+  @media (prefers-color-scheme: dark) {
+    --canvas: #09090b;
+    --surface: #18181b;
+    --line: #27272a;
+    --ink: #fafafa;
+    --muted: #a1a1aa;
+    --accent: #3b82f6;
+    --accent-ink: #ffffff;
+    --success: #22c55e;
+    --danger: #f87171;
+  }
 
-h1 {
-  margin-block: 0 0.25rem;
-  font-size: 1.5rem;
-}
-
-.lead {
-  margin-block: 0 1.25rem;
-  color: var(--muted);
-}
-
-.pickers {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-
-.pickers button {
-  min-block-size: 3.5rem;
-  padding: 0.75rem 1rem;
-  border: 0;
-  border-radius: 0.75rem;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-size: max(1rem, 1em);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.pickers button:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
-}
-
-.summary {
-  margin-block: 1.25rem 0.5rem;
-  color: var(--muted);
-}
-
-.summary:empty {
-  display: none;
-}
-
-.files {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.file {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.125rem 0.75rem;
-  padding-block: 0.625rem;
-  border-block-end: 1px solid var(--line);
-}
-
-/* A selection can hold 1000+ rows; skip rendering the ones far below the fold. */
-.file:nth-child(n + 16) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 4rem;
-}
-
-.file-name {
-  overflow-wrap: anywhere;
-  font-weight: 500;
-}
-
-.file-status {
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.file-meta {
-  grid-column: 1 / -1;
-  color: var(--muted);
-  font-size: 0.875rem;
-  overflow-wrap: anywhere;
-}
-
-.connection {
-  margin-block: 0 1rem;
-  padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, currentColor 8%, transparent);
-}
-
-.connection[data-state="error"] {
-  background: color-mix(in srgb, #d93025 18%, transparent);
-}
-
-.connection[data-state="ok"] {
-  background: color-mix(in srgb, #188038 16%, transparent);
-}
-
-.pickers button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.keep-awake {
-  margin-block: 1rem 0;
-  padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, #f9ab00 22%, transparent);
-}
-
-.keep-awake[hidden] {
-  display: none;
-}
-
-.file-progress {
-  grid-column: 1 / -1;
-  inline-size: 100%;
   accent-color: var(--accent);
+  /* Keep focused rows clear of the fixed bottom bar. */
+  scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
 
-.file-progress[hidden] {
-  display: none;
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
 }
 
-.file[data-state="failed"] .file-status {
-  color: #d93025;
-  white-space: normal;
+@layer base {
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
 }
 
-.file-retry {
-  grid-column: 1 / -1;
-  justify-self: start;
-  min-block-size: 2.75rem;
-  padding: 0.5rem 1.25rem;
-  border: 1px solid currentColor;
-  border-radius: 0.5rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: max(1rem, 1em);
-}
+@layer components {
+  /* Thin progress bar on the native <progress> element. */
+  .bar {
+    appearance: none;
+    border: 0 solid;
+    overflow: clip;
+    inline-size: 100%;
+    block-size: 0.375rem;
+    border-radius: 9999px;
+    background: var(--line);
+  }
+  .bar::-webkit-progress-bar {
+    background: transparent;
+  }
+  .bar::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 9999px;
+  }
+  .bar::-moz-progress-bar {
+    background: var(--accent);
+    border-radius: 9999px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bar::-webkit-progress-value {
+      transition: inline-size 0.3s;
+    }
+  }
 
-.file-retry[hidden] {
-  display: none;
+  /* A selection can hold 1000+ rows; skip rendering the ones far below the fold. */
+  .file-row:nth-child(n + 16) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 4.25rem;
+  }
 }
