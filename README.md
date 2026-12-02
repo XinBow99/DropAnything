@@ -56,7 +56,7 @@ DropAnything/
 
 ### Build from source
 
-Requirements: Go 1.22+, Node.js 20+, [Wails v2](https://wails.io).
+Requirements: Go 1.26+, Node.js 20.19+ (or 22.12+), [Wails v2](https://wails.io).
 
 ```bash
 git clone https://github.com/XinBow99/DropAnything.git
@@ -152,7 +152,7 @@ DropAnything/
 
 ### 從原始碼建置
 
-需求：Go 1.22+、Node.js 20+、[Wails v2](https://wails.io)。
+需求：Go 1.26+、Node.js 20.19+（或 22.12+）、[Wails v2](https://wails.io)。
 
 ```bash
 git clone https://github.com/XinBow99/DropAnything.git

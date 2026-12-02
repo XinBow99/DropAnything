@@ -1,0 +1,59 @@
+# Publishes a GitHub release when a version tag is pushed:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# It runs the full CI (every gate must pass), then attaches the built
+# binaries and a SHA256SUMS.txt to a release named after the tag. Tags
+# starting with v0. or containing "-" (v1.0.0-rc.1) are marked pre-release.
+#
+# Rollback: mark the bad release as pre-release or delete it on GitHub
+# (Releases → Edit / Delete); the previous release stays available. Fix
+# forward with a new tag rather than moving an existing one.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  release:
+    name: Publish release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dropanything-poc-*
+          path: release
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: release
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          if [[ "$TAG" == v0.* || "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --generate-notes \
+            $prerelease

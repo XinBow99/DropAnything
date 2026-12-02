@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>DropAnything</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+  <main>
+    <h1>DropAnything</h1>
+    <p class="lead">選擇要傳到電腦的檔案</p>
+    <p id="connection" class="connection" role="status">正在連線到電腦…</p>
+
+    <div class="pickers">
+      <button type="button" id="pick-media" disabled>照片／影片</button>
+      <button type="button" id="pick-any" disabled>任何檔案</button>
+    </div>
+    <!-- Hidden on purpose: the buttons above are the accessible controls. -->
+    <input type="file" id="input-media" accept="image/*,video/*" multiple hidden>
+    <input type="file" id="input-any" multiple hidden>
+
+    <p id="keep-awake" class="keep-awake" hidden>上傳中，請保持螢幕開啟，不要切到其他 App。中斷的話回來會自動接著傳。</p>
+    <p id="summary" class="summary" role="status"></p>
+    <ul id="files" class="files" aria-labelledby="summary"></ul>
+  </main>
+</body>
+</html>
