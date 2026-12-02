@@ -2,43 +2,44 @@
 
 /*
  * Design tokens, shared with the phone page (mobile/src/style.css). Components
- * use the semantic names (bg-canvas, text-muted, ...); light and dark mode are
- * switched here only.
+ * use the semantic names (bg-canvas, text-muted, ...). Each token is
+ * light-dark(light, dark), so it follows color-scheme, which follows the
+ * <meta name="color-scheme"> in index.html: "light dark" tracks the system,
+ * "light" or "dark" pins it (Settings → 外觀, see src/lib/theme.ts).
  */
 :root {
   color-scheme: light dark;
-
-  --canvas: #ffffff;
-  --sidebar: #fafafa;
-  --surface: #f4f4f5;
-  --line: #e4e4e7;
-  --ink: #18181b;
-  --muted: #5f5f67;
-  --accent: #2563eb;
-  --accent-soft: #e8efff;
-  --accent-ink: #ffffff;
-  --accent-text: #1d4ed8;
-  --success: #15803d;
-  --danger: #b91c1c;
-  --danger-soft: #fef2f2;
-
-  @media (prefers-color-scheme: dark) {
-    --canvas: #09090b;
-    --sidebar: #111113;
-    --surface: #1c1c1f;
-    --line: #2a2a2e;
-    --ink: #fafafa;
-    --muted: #a1a1aa;
-    --accent: #3b82f6;
-    --accent-soft: #172554;
-    --accent-ink: #ffffff;
-    --accent-text: #93c5fd;
-    --success: #4ade80;
-    --danger: #f87171;
-    --danger-soft: #2a1215;
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
   }
-
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
   accent-color: var(--accent);
+}
+
+/*
+ * The tokens are also declared on elements that pin their own scheme with
+ * Tailwind's scheme-light / scheme-dark (the theme previews in 設定). The build
+ * rewrites light-dark() into var() fallbacks that resolve where a token is
+ * declared, so a token declared only on :root would keep the page's theme.
+ */
+:root,
+.scheme-light,
+.scheme-dark {
+  --canvas:      light-dark(#ffffff, #09090b);
+  --sidebar:     light-dark(#fafafa, #111113);
+  --surface:     light-dark(#f4f4f5, #1c1c1f);
+  --line:        light-dark(#e4e4e7, #2a2a2e);
+  --ink:         light-dark(#18181b, #fafafa);
+  --muted:       light-dark(#5f5f67, #a1a1aa);
+  --accent:      light-dark(#2563eb, #3b82f6);
+  --accent-soft: light-dark(#e8efff, #172554);
+  --accent-ink:  light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#1d4ed8, #93c5fd);
+  --success:     light-dark(#15803d, #4ade80);
+  --danger:      light-dark(#b91c1c, #f87171);
+  --danger-soft: light-dark(#fef2f2, #2a1215);
 }
 
 @theme inline {

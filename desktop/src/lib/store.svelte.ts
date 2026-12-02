@@ -2,6 +2,7 @@
 // read `app` directly; only the functions here change it.
 
 import { api, errorText, on, type Device, type FileRow, type NetInterface, type QRCode, type Status } from './api';
+import { applyTheme } from './theme';
 
 export type Screen = 'connect' | 'transfers' | 'history' | 'settings';
 
@@ -29,7 +30,16 @@ export async function start(): Promise<void> {
   on('qr:changed', (q) => (app.qr = q));
   on('transfer:device', (d) => (app.transfers.devices[d.id] = d));
   on('transfer:files', (rows) => rows.forEach(putFile));
-  await Promise.all([refreshStatus(), refreshQR(), refreshInterfaces(), refreshTransfers()]);
+  await Promise.all([refreshStatus(), refreshQR(), refreshInterfaces(), refreshTransfers(), syncTheme()]);
+}
+
+/** Applies the saved theme; localStorage only covers the first paint. */
+async function syncTheme(): Promise<void> {
+  try {
+    applyTheme((await api.getSettings()).theme);
+  } catch {
+    // Keep whatever the page shows; the settings screen reports load errors.
+  }
 }
 
 /** Key of a file row: one phone's file, stable across retries. */

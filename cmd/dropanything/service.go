@@ -57,7 +57,13 @@ func (s *DesktopService) SetInterface(name string) error { return s.engine.SetIn
 func (s *DesktopService) GetSettings() settings.Settings { return s.engine.Settings() }
 
 // SaveSettings validates, applies and saves settings.
-func (s *DesktopService) SaveSettings(cfg settings.Settings) error { return s.engine.SaveSettings(cfg) }
+func (s *DesktopService) SaveSettings(cfg settings.Settings) error {
+	if err := s.engine.SaveSettings(cfg); err != nil {
+		return err
+	}
+	applyTitleBarTheme(s.window, cfg.Theme)
+	return nil
+}
 
 // PickOutputDir asks for a folder and switches to it. It returns the chosen
 // path, or "" when the user cancelled.

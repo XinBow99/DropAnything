@@ -21,6 +21,13 @@ const (
 	OrganizeSmart = "smart"
 )
 
+// Window themes. ThemeSystem follows the OS light/dark setting.
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+)
+
 // Settings is everything the user can change.
 type Settings struct {
 	// OutputDir is where received files go.
@@ -31,8 +38,11 @@ type Settings struct {
 	Interface string `json:"interface"`
 	// Organize is OrganizeByDate, OrganizeFlat or (reserved) OrganizeSmart.
 	Organize string `json:"organize"`
-	// CloseToTray keeps the server running in the tray when the window closes.
+	// CloseToTray keeps the server running in the tray when the window
+	// closes; off (the default), closing the window quits the app.
 	CloseToTray bool `json:"closeToTray"`
+	// Theme is ThemeSystem, ThemeLight or ThemeDark.
+	Theme string `json:"theme"`
 	// FirewallGuideSeen is set once the first-run firewall guide was dismissed.
 	FirewallGuideSeen bool `json:"firewallGuideSeen"`
 }
@@ -43,7 +53,8 @@ func Defaults() Settings {
 		OutputDir:   DefaultOutputDir(),
 		Port:        8765,
 		Organize:    OrganizeByDate,
-		CloseToTray: true,
+		CloseToTray: false,
+		Theme:       ThemeSystem,
 	}
 }
 
@@ -76,6 +87,8 @@ func (s Settings) Validate() error {
 		return errors.New("連接埠必須在 1024 到 65535 之間")
 	case s.Organize != OrganizeByDate && s.Organize != OrganizeFlat && s.Organize != OrganizeSmart:
 		return fmt.Errorf("不支援的整理方式 %q", s.Organize)
+	case s.Theme != ThemeSystem && s.Theme != ThemeLight && s.Theme != ThemeDark:
+		return fmt.Errorf("不支援的外觀 %q", s.Theme)
 	}
 	return nil
 }

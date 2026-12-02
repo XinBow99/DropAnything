@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
+  <!-- Applies a pinned light/dark theme before first paint (src/lib/theme.ts). -->
+  <script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark'; } catch {}</script>
   <title>DropAnything</title>
   <script type="module" src="/src/main.ts"></script>
 </head>

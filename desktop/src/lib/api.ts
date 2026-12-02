@@ -87,6 +87,7 @@ export interface Settings {
   /** 'smart' is reserved for a later version and sorts by date for now. */
   organize: 'date' | 'flat' | 'smart';
   closeToTray: boolean;
+  theme: 'system' | 'light' | 'dark';
   firewallGuideSeen: boolean;
 }
 
