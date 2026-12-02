@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo/dropanything.svg" width="96" height="96" alt="DropAnything logo: a cat peeking out of a box">
+
 # DropAnything
 
 **A fast, private, and cross-platform LAN file sharing app.**

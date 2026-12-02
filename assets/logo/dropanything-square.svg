@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DropAnything">
+  <!-- Square app icon (iOS rounds the corners itself): a cat peeking out of a box; the arrow on the box means "drop files in". -->
+  <rect width="512" height="512" fill="#2563eb"/>
+  <path d="M166 196 180 104 238 150Z" fill="#fff" stroke="#fff" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M346 196 332 104 274 150Z" fill="#fff" stroke="#fff" stroke-width="16" stroke-linejoin="round"/>
+  <circle cx="256" cy="238" r="100" fill="#fff"/>
+  <ellipse cx="218" cy="232" rx="13" ry="16" fill="#2563eb"/>
+  <ellipse cx="294" cy="232" rx="13" ry="16" fill="#2563eb"/>
+  <rect x="108" y="270" width="296" height="146" rx="26" fill="#fff" stroke="#2563eb" stroke-width="16"/>
+  <path d="M256 304V372M226 344 256 374 286 344" fill="none" stroke="#2563eb" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

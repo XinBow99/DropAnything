@@ -26,7 +26,7 @@
   aria-hidden="true"
 >
   {#if name === 'logo'}
-    <path d="M12 3v11" /><path d="m7.5 9.5 4.5 4.5 4.5-4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
+    <path d="M8.3 8.3 7 4.8l3.6 2.2" /><path d="M15.7 8.3 17 4.8l-3.6 2.2" /><path d="M6.8 12a5.2 5.2 0 0 1 10.4 0" /><rect x="3.5" y="12" width="17" height="8.5" rx="2.2" /><path d="M12 14.2v3.6" /><path d="m10.4 16.3 1.6 1.6 1.6-1.6" /><path d="M10 10.2h.01" /><path d="M14 10.2h.01" />
   {:else if name === 'qr'}
     <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3z" /><path d="M17 20h4v-3" /><path d="M20 14v.01" />
   {:else if name === 'transfer'}
