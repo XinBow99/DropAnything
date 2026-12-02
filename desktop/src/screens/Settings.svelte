@@ -55,6 +55,18 @@
     await reload();
   }
 
+  /** Example layout for each organize mode, shown under the options. */
+  function organizePreview(mode: Settings['organize']): string[] {
+    return mode === 'date'
+      ? [
+          '├─ Photos/2026/12/IMG_4186.HEIC',
+          '├─ Photos/2026/12/IMG_4190.HEIC + IMG_4190.MOV（Live Photo）',
+          '├─ Videos/2026/12/IMG_4187.MOV',
+          '└─ Files/2026-12-02/租屋合約.pdf',
+        ]
+      : ['├─ IMG_4186.HEIC', '├─ IMG_4187.MOV', '├─ IMG_4187_1.MOV', '└─ 租屋合約.pdf'];
+  }
+
   async function applyPort(): Promise<void> {
     portMessage = '';
     if (!portValid) return;
@@ -92,28 +104,33 @@
           </div>
         </div>
 
-        <fieldset class="p-4" disabled aria-describedby="organize-note">
-          <legend class="float-left mb-2.5 flex w-full items-center gap-2 text-sm font-semibold">
-            整理方式
-            <span class="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-muted">下一版加入</span>
-          </legend>
-          <div class="clear-both flex flex-col gap-1 opacity-60">
-            <label class="flex items-start gap-2.5 py-1.5">
-              <input type="radio" name="organize" class="mt-0.5 size-4.5" checked={settings.organize === 'date'} />
+        <fieldset class="p-4" aria-describedby="organize-note">
+          <legend class="float-left mb-2.5 w-full text-sm font-semibold">整理方式</legend>
+          <div class="clear-both flex flex-col gap-1">
+            <label class="flex cursor-pointer items-start gap-2.5 py-1.5">
+              <input type="radio" name="organize" value="date" class="mt-0.5 size-4.5" checked={settings.organize === 'date'}
+                onchange={() => save({ organize: 'date' })} />
               <span class="flex flex-col">
-                <span class="text-sm font-medium">依拍攝日期整理</span>
-                <span class="text-[13px] text-muted">Photos／Videos 依年、月分資料夾，其他檔案依收到的日期；Live Photo 的照片和影片放在一起。</span>
+                <span class="text-sm font-medium">依拍攝日期整理（建議）</span>
+                <span class="text-[13px] text-muted">照片和影片依拍攝的年、月分資料夾，其他檔案依收到的日期；Live Photo 的照片和影片放在一起。</span>
               </span>
             </label>
-            <label class="flex items-start gap-2.5 py-1.5">
-              <input type="radio" name="organize" class="mt-0.5 size-4.5" checked={settings.organize === 'flat'} />
+            <label class="flex cursor-pointer items-start gap-2.5 py-1.5">
+              <input type="radio" name="organize" value="flat" class="mt-0.5 size-4.5" checked={settings.organize === 'flat'}
+                onchange={() => save({ organize: 'flat' })} />
               <span class="flex flex-col">
                 <span class="text-sm font-medium">全部放在同一個資料夾</span>
                 <span class="text-[13px] text-muted">不分類，檔名重複時自動加上 _1、_2。</span>
               </span>
             </label>
           </div>
-          <p id="organize-note" class="mt-2 text-[13px] text-muted">目前所有檔案都直接放在輸出資料夾裡。</p>
+          <div class="mt-2.5 rounded-lg border border-line bg-sidebar px-3.5 py-3 font-mono text-[13px] leading-7" aria-label="資料夾結構範例">
+            <div class="font-semibold">{settings.outputDir.split(/[\\/]/).pop() || 'DropAnything'}</div>
+            {#each organizePreview(settings.organize) as line (line)}
+              <div class="whitespace-pre text-ink/80">{line}</div>
+            {/each}
+          </div>
+          <p id="organize-note" class="mt-2 text-[13px] text-muted">變更後只影響之後收到的檔案，已經收到的不會搬動。</p>
         </fieldset>
       </div>
     </section>

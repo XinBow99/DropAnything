@@ -77,6 +77,9 @@ func start(t *testing.T, outDir string) *harness {
 	store := settings.NewStore(filepath.Join(t.TempDir(), "settings.json"))
 	cfg := settings.Defaults()
 	cfg.OutputDir = outDir
+	// Most tests check where files land; keep them flat unless a test is
+	// about organizing (it switches to by-date itself).
+	cfg.Organize = settings.OrganizeFlat
 	if err := store.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -312,5 +315,41 @@ func TestHistory(t *testing.T) {
 	missing := start(t, filepath.Join(t.TempDir(), "gone"))
 	if _, err := missing.e.History(); err == nil {
 		t.Fatal("History with no output folder should fail")
+	}
+}
+
+func TestOrganizeModeAppliesToNextFile(t *testing.T) {
+	out := t.TempDir()
+	h := start(t, out)
+	cookie := h.signIn()
+
+	byDate := h.e.Settings()
+	byDate.Organize = settings.OrganizeByDate
+	if err := h.e.SaveSettings(byDate); err != nil {
+		t.Fatal(err)
+	}
+	// By date: a PDF goes to Files/<today>/.
+	if code := h.upload(cookie, "receipt.pdf", "pdf bytes"); code != http.StatusNoContent {
+		t.Fatalf("upload = %d", code)
+	}
+	today := time.Now().Format("2006-01-02")
+	if _, err := os.Stat(filepath.Join(out, "Files", today, "receipt.pdf")); err != nil {
+		t.Fatalf("by-date placement: %v", err)
+	}
+
+	// Switch to flat: the next file goes straight into the output folder.
+	cfg := h.e.Settings()
+	cfg.Organize = settings.OrganizeFlat
+	if err := h.e.SaveSettings(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if code := h.upload(cookie, "notes.txt", "text bytes"); code != http.StatusNoContent {
+		t.Fatalf("upload = %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(out, "notes.txt")); err != nil {
+		t.Fatalf("flat placement: %v", err)
+	}
+	if done := h.rec.last(t, EventFileDone).(FileEvent); done.Path != filepath.Join(out, "notes.txt") {
+		t.Fatalf("file:done path = %s", done.Path)
 	}
 }

@@ -146,6 +146,25 @@ func (s *JSONL) List() []Record {
 	return list
 }
 
+// Relocate records that the stored file at oldPath was moved to newPath.
+func (s *JSONL) Relocate(oldPath, newPath string) error {
+	s.mu.Lock()
+	var rec Record
+	found := false
+	for _, r := range s.records {
+		if r.Path == oldPath {
+			rec, found = r, true
+			break
+		}
+	}
+	s.mu.Unlock()
+	if !found {
+		return fmt.Errorf("dedup: no stored file at %q", oldPath)
+	}
+	rec.Path = newPath
+	return s.Add(rec)
+}
+
 // Len returns the number of known hashes.
 func (s *JSONL) Len() int {
 	s.mu.Lock()

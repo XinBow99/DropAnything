@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/auth"
 	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/hashutil"
+	"github.com/XinBow99/DropAnything/internal/organizer"
 )
 
 type harness struct {
@@ -388,5 +390,67 @@ func TestProgressIsReported(t *testing.T) {
 	}
 	if len(h.done) != 1 || h.done[0].UploadID == "" || h.done[0].UploadID != last.UploadID {
 		t.Fatalf("Result.UploadID = %+v, want the progress upload ID %q", h.done, last.UploadID)
+	}
+}
+
+type fakePlacer struct {
+	got []organizer.IncomingFile
+}
+
+func (p *fakePlacer) Organize(_ context.Context, f organizer.IncomingFile) (string, error) {
+	p.got = append(p.got, f)
+	dir := filepath.Join(f.OutDir, "Sorted")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, f.Name)
+	return dst, os.Rename(f.TmpPath, dst)
+}
+
+func TestPlacerDecidesWhereFilesGo(t *testing.T) {
+	out := t.TempDir()
+	store, err := dedup.OpenJSONL(filepath.Join(t.TempDir(), "index.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	placer := &fakePlacer{}
+	var done []Result
+	svc, err := New(Config{OutDir: out, Store: store, Placer: placer, OnDone: func(r Result) { done = append(done, r) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{t: t, out: out}
+	mux := http.NewServeMux()
+	mux.Handle(BasePath, svc.Handler())
+	h.srv = httptest.NewServer(mux)
+	t.Cleanup(h.srv.Close)
+
+	content := "photo bytes"
+	lm := time.Date(2024, 3, 15, 10, 30, 0, 0, time.UTC)
+	resp, url := h.create(len(content), map[string]string{
+		MetaName: "../IMG 1.HEIC", MetaHash: hashOf(t, content), MetaMIME: "image/heic",
+		MetaLastModified: strconv.FormatInt(lm.UnixMilli(), 10),
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d", resp.StatusCode)
+	}
+	if r := h.patch(url, 0, content); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("patch: %d", r.StatusCode)
+	}
+
+	if len(placer.got) != 1 {
+		t.Fatalf("placer calls = %d", len(placer.got))
+	}
+	f := placer.got[0]
+	if f.Name != "IMG 1.HEIC" || f.MIME != "image/heic" || !f.LastModified.Equal(lm) || f.OutDir != out || f.Hash != hashOf(t, content) {
+		t.Fatalf("placer got %+v", f)
+	}
+	want := filepath.Join(out, "Sorted", "IMG 1.HEIC")
+	if len(done) != 1 || done[0].Path != want {
+		t.Fatalf("Result = %+v, want path %s", done, want)
+	}
+	if recs := store.List(); len(recs) != 1 || recs[0].Path != want {
+		t.Fatalf("index = %+v", recs)
 	}
 }

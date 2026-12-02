@@ -11,6 +11,7 @@
 package upload
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 	"github.com/XinBow99/DropAnything/internal/hashutil"
+	"github.com/XinBow99/DropAnything/internal/organizer"
 )
 
 // BasePath is where the tus endpoint is mounted.
@@ -110,8 +112,17 @@ type Config struct {
 	// OnProgress, if set, is called about once a second per upload in flight,
 	// and once more when its request ends (possibly after OnDone).
 	OnProgress func(Progress)
+	// Placer decides where a verified file goes (organizer.Organizer). If
+	// nil, files go straight into OutDir.
+	Placer Placer
 	// Logger receives errors. Defaults to slog.Default().
 	Logger *slog.Logger
+}
+
+// Placer moves a verified upload into the output folder and returns its final
+// path. It runs under the commit lock, one file at a time.
+type Placer interface {
+	Organize(ctx context.Context, f organizer.IncomingFile) (string, error)
 }
 
 // Service owns the tus handler.
@@ -121,6 +132,7 @@ type Service struct {
 	store    dedup.Store
 	onDone   func(Result)
 	onFailed func(Failure)
+	placer   Placer
 	log      *slog.Logger
 	tus      *handler.Handler
 
@@ -140,6 +152,7 @@ func New(cfg Config) (*Service, error) {
 		store:    cfg.Store,
 		onDone:   cfg.OnDone,
 		onFailed: cfg.OnFailed,
+		placer:   cfg.Placer,
 		log:      cfg.Logger,
 	}
 	if s.log == nil {
@@ -271,7 +284,8 @@ func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	}
 
 	s.commitMu.Lock()
-	res, err = s.commit(res, binPath)
+	lastModified, _ := parseMillis(info.MetaData[MetaLastModified])
+	res, err = s.commit(hook.Context, res, binPath, lastModified)
 	s.commitMu.Unlock()
 	if err != nil {
 		s.log.Error("store upload", "id", info.ID, "name", res.Name, "err", err)
@@ -305,7 +319,7 @@ func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 
 // commit decides duplicate-or-store and, if storing, moves the file into
 // place and records it. Callers hold commitMu.
-func (s *Service) commit(res Result, binPath string) (Result, error) {
+func (s *Service) commit(ctx context.Context, res Result, binPath string, lastModified time.Time) (Result, error) {
 	dup, err := s.store.Has(res.Hash)
 	if err != nil {
 		return res, err
@@ -315,7 +329,7 @@ func (s *Service) commit(res Result, binPath string) (Result, error) {
 		return res, nil
 	}
 
-	dst, err := fsutil.MoveUnique(binPath, s.outDir, fsutil.SafeName(res.Name))
+	dst, err := s.place(ctx, res, binPath, lastModified)
 	if err != nil {
 		return res, err
 	}
@@ -331,6 +345,22 @@ func (s *Service) commit(res Result, binPath string) (Result, error) {
 	res.Outcome = Stored
 	res.Path = dst
 	return res, nil
+}
+
+func (s *Service) place(ctx context.Context, res Result, binPath string, lastModified time.Time) (string, error) {
+	name := fsutil.SafeName(res.Name)
+	if s.placer == nil {
+		return fsutil.MoveUnique(binPath, s.outDir, name)
+	}
+	return s.placer.Organize(ctx, organizer.IncomingFile{
+		TmpPath:      binPath,
+		Name:         name,
+		MIME:         res.MIME,
+		Hash:         res.Hash,
+		LastModified: lastModified,
+		ReceivedAt:   time.Now(),
+		OutDir:       s.outDir,
+	})
 }
 
 func (s *Service) discard(paths ...string) {

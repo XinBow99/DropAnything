@@ -31,6 +31,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 	"github.com/XinBow99/DropAnything/internal/netif"
+	"github.com/XinBow99/DropAnything/internal/organizer"
 	"github.com/XinBow99/DropAnything/internal/progress"
 	"github.com/XinBow99/DropAnything/internal/server"
 	"github.com/XinBow99/DropAnything/internal/settings"
@@ -380,7 +381,18 @@ func (e *Engine) newOutput(dir string) (*output, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc, err := upload.New(upload.Config{OutDir: dir, Store: index, OnDone: e.uploadDone, OnFailed: e.uploadFailed, OnProgress: e.uploadProgress, Logger: e.log})
+	// The organizer reads the mode on every file, so changing 整理方式
+	// applies to the next file without reopening the folder.
+	placer := organizer.New(func() string { return e.Settings().Organize }, index)
+	svc, err := upload.New(upload.Config{
+		OutDir:     dir,
+		Store:      index,
+		Placer:     placer,
+		OnDone:     e.uploadDone,
+		OnFailed:   e.uploadFailed,
+		OnProgress: e.uploadProgress,
+		Logger:     e.log,
+	})
 	if err != nil {
 		index.Close()
 		return nil, err

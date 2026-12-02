@@ -104,3 +104,6 @@ type Handler interface {
 - 多台手機同時傳送：每台手機一個 session，UI 以「名稱（IP）」區分同型號的手機。
 - internal/core 的 Engine 負責設定、上傳流程與伺服器，輸出資料夾和連接埠可在執行中切換，不需重啟程式。
 - 設定存在使用者設定資料夾（Windows 為 `%AppData%\DropAnything\settings.json`）。
+- organizer 提前在階段 2 完成（使用者要求）。階段 3 只剩 SQLite 儲存。拍攝時間依序取自：JPEG/TIFF/DNG 的 EXIF、HEIC/HEIF 容器內的 EXIF（自寫 ISOBMFF 解析）、MOV/MP4 的 mvhd 建立時間；都讀不到才用手機傳來的 lastModified，再不行用收到的時間。
+- Live Photo 以「同名 .MOV ＋ 照片」配對：影片晚到就放進照片的資料夾；影片先到（已放在 Videos/）時，照片到達後把影片搬過去並更新索引路徑。
+- 整理方式在設定頁即時切換，只影響之後收到的檔案。
