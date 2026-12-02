@@ -79,12 +79,17 @@ export async function refreshInterfaces(): Promise<void> {
   }
 }
 
-/** Runs a user action, turning a rejected Go call into a visible message. */
-export async function act(action: () => Promise<unknown>): Promise<void> {
+/**
+ * Runs a user action, turning a rejected Go call into a visible message.
+ * Resolves to whether it succeeded.
+ */
+export async function act(action: () => Promise<unknown>): Promise<boolean> {
   app.error = '';
   try {
     await action();
+    return true;
   } catch (err) {
     app.error = errorText(err);
+    return false;
   }
 }

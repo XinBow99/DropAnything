@@ -15,9 +15,21 @@ import (
 // from JavaScript as "main.DesktopService.<Method>". Errors reach the UI as
 // rejected promises with the error text, so messages are written for people.
 type DesktopService struct {
-	engine *core.Engine
-	app    *application.App
-	window *application.WebviewWindow
+	engine       *core.Engine
+	app          *application.App
+	window       *application.WebviewWindow
+	settingsPath string
+}
+
+// AppInfo is shown at the bottom of the settings screen.
+type AppInfo struct {
+	Version      string `json:"version"`
+	SettingsPath string `json:"settingsPath"`
+}
+
+// GetAppInfo returns the version and where the settings are saved.
+func (s *DesktopService) GetAppInfo() AppInfo {
+	return AppInfo{Version: version, SettingsPath: s.settingsPath}
 }
 
 // GetStatus returns the server, network and output-folder snapshot.

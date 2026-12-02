@@ -89,6 +89,11 @@ export interface Settings {
   firewallGuideSeen: boolean;
 }
 
+export interface AppInfo {
+  version: string;
+  settingsPath: string;
+}
+
 export interface FileEvent {
   deviceId: string;
   hash: string;
@@ -122,6 +127,7 @@ export const api = {
   listInterfaces: () => call<NetInterface[]>('ListInterfaces'),
   setInterface: (name: string) => call<void>('SetInterface', name),
   getSettings: () => call<Settings>('GetSettings'),
+  getAppInfo: () => call<AppInfo>('GetAppInfo'),
   saveSettings: (s: Settings) => call<void>('SaveSettings', s),
   /** Resolves to the chosen folder, or "" when the user cancelled. */
   pickOutputDir: () => call<string>('PickOutputDir'),

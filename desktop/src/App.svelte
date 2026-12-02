@@ -4,7 +4,7 @@
   import { app, start } from './lib/store.svelte';
   import Connect from './screens/Connect.svelte';
   import History from './screens/History.svelte';
-  import Placeholder from './screens/Placeholder.svelte';
+  import Settings from './screens/Settings.svelte';
   import Transfers from './screens/Transfers.svelte';
 
   onMount(() => {
@@ -22,7 +22,7 @@
     {:else if app.screen === 'history'}
       <History />
     {:else}
-      <Placeholder title="設定" note="設定頁在下一步實作。現在可以在「連線手機」變更輸出資料夾和網路。" />
+      <Settings />
     {/if}
   </main>
 </div>

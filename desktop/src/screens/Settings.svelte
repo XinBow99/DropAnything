@@ -1,0 +1,206 @@
+<!--
+  設定: output folder, network and port, close-to-tray. Most controls save as
+  soon as they change; the port needs an explicit 套用 because half-typed
+  numbers are not valid ports.
+-->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Icon from '../components/Icon.svelte';
+  import { api, type AppInfo, type Settings } from '../lib/api';
+  import { formatBytes, kindLabel } from '../lib/format';
+  import { act, app, refreshInterfaces } from '../lib/store.svelte';
+
+  let settings = $state<Settings | null>(null);
+  let info = $state<AppInfo | null>(null);
+  let portText = $state('');
+  let portMessage = $state('');
+
+  const status = $derived(app.status);
+  const usable = $derived(app.interfaces.filter((i) => i.kind !== 'virtual'));
+  const portValue = $derived(Number(portText));
+  const portValid = $derived(/^\d+$/.test(portText) && portValue >= 1024 && portValue <= 65535);
+  const portChanged = $derived(settings !== null && portValue !== settings.port);
+
+  async function load(): Promise<void> {
+    const [s, i] = await Promise.all([api.getSettings(), api.getAppInfo()]);
+    settings = s;
+    info = i;
+    portText = String(s.port);
+  }
+
+  onMount(() => {
+    void act(load);
+    void refreshInterfaces();
+  });
+
+  /** Re-reads what is saved without clearing an error the user should see. */
+  async function reload(): Promise<void> {
+    try {
+      await load();
+    } catch {
+      // The error from the action that triggered this is more useful.
+    }
+  }
+
+  /** Saves a change; on failure shows why and goes back to what is saved. */
+  async function save(patch: Partial<Settings>): Promise<boolean> {
+    if (!settings) return false;
+    const ok = await act(() => api.saveSettings({ ...settings!, ...patch }));
+    await reload();
+    return ok;
+  }
+
+  async function pickFolder(): Promise<void> {
+    await act(api.pickOutputDir);
+    await reload();
+  }
+
+  async function applyPort(): Promise<void> {
+    portMessage = '';
+    if (!portValid) return;
+    if (await save({ port: portValue })) {
+      portMessage = `已改用連接埠 ${portValue}。已連線的手機需要重新掃描 QR code。`;
+    }
+  }
+</script>
+
+<div class="mx-auto flex max-w-3xl flex-col gap-7">
+  <h1 class="text-2xl font-semibold tracking-tight">設定</h1>
+
+  {#if app.error}
+    <p role="alert" class="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{app.error}</p>
+  {/if}
+
+  {#if settings}
+    <section aria-labelledby="storage-title">
+      <h2 id="storage-title" class="mb-2.5 text-[15px] font-semibold">檔案儲存</h2>
+      <div class="divide-y divide-line rounded-xl border border-line">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+          <div class="min-w-0 flex-[1_1_280px]">
+            <p class="text-sm font-semibold">輸出資料夾</p>
+            <p class="mt-1 truncate text-sm" title={settings.outputDir}>{settings.outputDir}</p>
+            <p class="mt-1 text-[13px] text-muted">
+              {#if status?.outputOk}剩餘 {formatBytes(status.freeBytes)}。{:else}<span class="text-danger">{status?.outputError || '這個資料夾目前無法使用'}。</span>{/if}
+              變更後只影響之後收到的檔案，已經收到的不會搬動。
+            </p>
+          </div>
+          <div class="flex gap-2">
+            {#if status?.outputOk}
+              <button type="button" onclick={() => act(api.openOutputDir)} class="min-h-10 rounded-lg px-3 text-sm font-semibold text-accent-text hover:bg-surface">開啟</button>
+            {/if}
+            <button type="button" onclick={pickFolder} class="min-h-10 rounded-lg bg-surface px-4 text-sm font-semibold">選擇資料夾…</button>
+          </div>
+        </div>
+
+        <fieldset class="p-4" disabled aria-describedby="organize-note">
+          <legend class="float-left mb-2.5 flex w-full items-center gap-2 text-sm font-semibold">
+            整理方式
+            <span class="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-muted">下一版加入</span>
+          </legend>
+          <div class="clear-both flex flex-col gap-1 opacity-60">
+            <label class="flex items-start gap-2.5 py-1.5">
+              <input type="radio" name="organize" class="mt-0.5 size-4.5" checked={settings.organize === 'date'} />
+              <span class="flex flex-col">
+                <span class="text-sm font-medium">依拍攝日期整理</span>
+                <span class="text-[13px] text-muted">Photos／Videos 依年、月分資料夾，其他檔案依收到的日期；Live Photo 的照片和影片放在一起。</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2.5 py-1.5">
+              <input type="radio" name="organize" class="mt-0.5 size-4.5" checked={settings.organize === 'flat'} />
+              <span class="flex flex-col">
+                <span class="text-sm font-medium">全部放在同一個資料夾</span>
+                <span class="text-[13px] text-muted">不分類，檔名重複時自動加上 _1、_2。</span>
+              </span>
+            </label>
+          </div>
+          <p id="organize-note" class="mt-2 text-[13px] text-muted">目前所有檔案都直接放在輸出資料夾裡。</p>
+        </fieldset>
+      </div>
+    </section>
+
+    <section aria-labelledby="network-title">
+      <h2 id="network-title" class="mb-2.5 text-[15px] font-semibold">網路</h2>
+      <div class="divide-y divide-line rounded-xl border border-line">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+          <div class="flex-[1_1_280px]">
+            <label for="iface" class="text-sm font-semibold">QR code 使用的網路</label>
+            <p id="iface-help" class="mt-1 text-[13px] text-muted">手機和電腦要在同一個網路。自動選擇會優先用 Wi-Fi。</p>
+          </div>
+          <select
+            id="iface"
+            aria-describedby="iface-help"
+            value={settings.interface}
+            onchange={(e) => save({ interface: e.currentTarget.value })}
+            class="min-h-10 min-w-60 rounded-lg border border-line bg-canvas px-2.5 text-sm"
+          >
+            <option value="">自動選擇</option>
+            {#each usable as iface (iface.name + iface.ip)}
+              <option value={iface.name}>{kindLabel(iface.kind)} · {iface.ip}（{iface.name}）</option>
+            {/each}
+            {#if settings.interface && !usable.some((i) => i.name === settings!.interface)}
+              <option value={settings.interface}>{settings.interface}（目前找不到）</option>
+            {/if}
+          </select>
+        </div>
+
+        <form class="flex flex-wrap items-start gap-x-4 gap-y-3 p-4" onsubmit={(e) => { e.preventDefault(); void applyPort(); }}>
+          <div class="flex-[1_1_280px]">
+            <label for="port" class="text-sm font-semibold">連接埠</label>
+            <p id="port-help" class="mt-1 text-[13px] text-muted">1024 到 65535。如果顯示「已被其他程式使用」，換一個數字。</p>
+          </div>
+          <div class="flex items-start gap-2">
+            <div class="flex flex-col">
+              <input
+                id="port"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                bind:value={portText}
+                aria-invalid={!portValid}
+                aria-describedby="port-help port-error"
+                class="min-h-10 w-28 rounded-lg border px-3 text-sm tabular-nums {portValid ? 'border-line' : 'border-danger'}"
+              />
+              <span id="port-error" class="mt-1 text-xs text-danger">{portValid ? '' : '請輸入 1024 到 65535 的數字'}</span>
+            </div>
+            <button type="submit" disabled={!portValid || !portChanged} class="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-ink disabled:opacity-40">套用</button>
+          </div>
+          {#if portMessage}
+            <p role="status" class="basis-full text-[13px] text-success">{portMessage}</p>
+          {/if}
+        </form>
+      </div>
+    </section>
+
+    <section aria-labelledby="window-title">
+      <h2 id="window-title" class="mb-2.5 text-[15px] font-semibold">視窗</h2>
+      <label class="flex cursor-pointer items-center gap-4 rounded-xl border border-line p-4">
+        <span class="flex-1">
+          <span class="block text-sm font-semibold">關閉視窗時縮到系統匣</span>
+          <span class="mt-1 block text-[13px] text-muted">伺服器繼續運作，手機還是可以傳檔案。要完全結束，請在系統匣圖示上按右鍵選「結束」。</span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={settings.closeToTray}
+          onchange={(e) => save({ closeToTray: e.currentTarget.checked })}
+          class="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-muted/50 transition-colors checked:bg-accent
+            before:absolute before:top-0.75 before:left-0.75 before:size-5.5 before:rounded-full before:bg-white before:shadow before:transition-transform checked:before:translate-x-5
+            motion-reduce:transition-none motion-reduce:before:transition-none"
+        />
+      </label>
+    </section>
+
+    {#if info}
+      <section aria-labelledby="about-title" class="text-[13px] text-muted">
+        <h2 id="about-title" class="sr-only">關於</h2>
+        <p>DropAnything {info.version}</p>
+        <p class="mt-1 flex items-center gap-1.5">
+          <Icon name="settings" size={14} />
+          設定檔：<span class="select-all break-all">{info.settingsPath}</span>
+        </p>
+      </section>
+    {/if}
+  {:else if !app.error}
+    <p class="py-10 text-center text-sm text-muted">讀取中…</p>
+  {/if}
+</div>

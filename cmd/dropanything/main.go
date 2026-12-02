@@ -18,6 +18,9 @@ import (
 	"github.com/XinBow99/DropAnything/mobile"
 )
 
+// version is set at build time: go build -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -31,7 +34,7 @@ func run() error {
 		return err
 	}
 
-	svc := &DesktopService{}
+	svc := &DesktopService{settingsPath: settingsPath}
 	var show func()
 	app := application.New(application.Options{
 		Name:        "DropAnything",
