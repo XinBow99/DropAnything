@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockTime, countdown, formatBytes, kindLabel } from './format';
+import { clockTime, countdown, fileKind, formatBytes, formatEta, formatSpeed, kindLabel, percent } from './format';
 
 describe('formatBytes', () => {
   it.each([
@@ -36,5 +36,41 @@ describe('kindLabel', () => {
     expect(kindLabel('hotspot')).toBe('手機熱點');
     expect(kindLabel('usb')).toBe('USB 網路共享');
     expect(kindLabel('weird')).toBe('其他網路');
+  });
+});
+
+describe('formatSpeed / formatEta', () => {
+  it('formats speeds and hides zero', () => {
+    expect(formatSpeed(38 * 1024 ** 2)).toBe('38 MB/s');
+    expect(formatSpeed(0)).toBe('—');
+  });
+  it('rounds the time left up to whole minutes', () => {
+    expect(formatEta(10 * 1024 ** 2, 1024 ** 2)).toBe('不到 1 分鐘'); // 10 s
+    expect(formatEta(150 * 1024 ** 2, 1024 ** 2)).toBe('約 3 分鐘'); // 150 s
+    expect(formatEta(80 * 60 * 1024 ** 2, 1024 ** 2)).toBe('約 1 小時 20 分鐘');
+    expect(formatEta(120 * 60, 1)).toBe('約 2 小時');
+  });
+  it('is empty when nothing is left or nothing moves', () => {
+    expect(formatEta(0, 100)).toBe('');
+    expect(formatEta(100, 0)).toBe('');
+  });
+});
+
+describe('fileKind', () => {
+  it.each([
+    ['IMG_0001.HEIC', 'image'],
+    ['PXL_20261202.mp4', 'video'],
+    ['合約.pdf', 'file'],
+    ['.hidden', 'file'],
+  ])('%s → %s', (name, kind) => {
+    expect(fileKind(name)).toBe(kind);
+  });
+});
+
+describe('percent', () => {
+  it('rounds down and caps at 100', () => {
+    expect(percent(999, 1000)).toBe(99);
+    expect(percent(1000, 1000)).toBe(100);
+    expect(percent(5, 0)).toBe(100);
   });
 });

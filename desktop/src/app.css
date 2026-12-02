@@ -68,3 +68,39 @@
     text-wrap: balance;
   }
 }
+
+@layer components {
+  /*
+   * Progress bar on the native <progress> element (the WebView ignores
+   * accent-color on it). Set --bar-fill to recolour, e.g. for a finished phone.
+   */
+  .bar {
+    --bar-fill: var(--accent);
+    appearance: none;
+    border: 0 solid;
+    overflow: clip;
+    inline-size: 100%;
+    block-size: 0.375rem;
+    border-radius: 9999px;
+    background: var(--line);
+  }
+  .bar::-webkit-progress-bar {
+    background: transparent;
+  }
+  .bar::-webkit-progress-value {
+    background: var(--bar-fill);
+    border-radius: 9999px;
+  }
+  .bar::-moz-progress-bar {
+    background: var(--bar-fill);
+    border-radius: 9999px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bar::-webkit-progress-value {
+      transition: inline-size 0.3s;
+    }
+  }
+  .bar-success {
+    --bar-fill: var(--success);
+  }
+}

@@ -17,10 +17,37 @@ export interface Device {
   name: string;
   addr: string;
   connectedAt: string;
+  /** Files the phone picked and asked about. */
+  total: number;
   stored: number;
   skipped: number;
   failed: number;
+  /** Something is waiting or in flight. */
+  active: boolean;
+  neededBytes: number;
+  receivedBytes: number;
   storedBytes: number;
+  /** Bytes per second over the last few seconds. */
+  speed: number;
+}
+
+export type FileState = 'waiting' | 'uploading' | 'verifying' | 'done' | 'skipped' | 'failed';
+
+export interface FileRow {
+  deviceId: string;
+  hash: string;
+  name: string;
+  size: number;
+  received: number;
+  state: FileState;
+  reason?: string;
+  path?: string;
+  updatedAt: string;
+}
+
+export interface Transfers {
+  devices: Device[];
+  files: FileRow[];
 }
 
 export interface Status {
@@ -54,6 +81,7 @@ export interface Settings {
 
 export interface FileEvent {
   deviceId: string;
+  hash: string;
   name: string;
   size: number;
   path?: string;
@@ -65,6 +93,8 @@ export interface EventMap {
   'status:changed': Status;
   'qr:changed': QRCode;
   'device:connected': Device;
+  'transfer:device': Device;
+  'transfer:files': FileRow[];
   'file:done': FileEvent;
   'file:skipped': FileEvent;
   'file:failed': FileEvent;
@@ -77,6 +107,7 @@ export const api = {
   getStatus: () => call<Status>('GetStatus'),
   getQRCode: () => call<QRCode>('GetQRCode'),
   refreshQRCode: () => call<void>('RefreshQRCode'),
+  getTransfers: () => call<Transfers>('GetTransfers'),
   listInterfaces: () => call<NetInterface[]>('ListInterfaces'),
   setInterface: (name: string) => call<void>('SetInterface', name),
   getSettings: () => call<Settings>('GetSettings'),

@@ -101,3 +101,31 @@ func TestCheckIndexError(t *testing.T) {
 		t.Fatalf("got %d", rec.Code)
 	}
 }
+
+func TestCheckReportsFilesToOnCheck(t *testing.T) {
+	a := auth.New(auth.Options{})
+	var got []CheckedFile
+	var who auth.Session
+	h := New(Config{
+		Mobile: fstest.MapFS{},
+		Auth:   a,
+		Index:  fakeIndex{have: map[string]bool{hashB: true}},
+		OnCheck: func(s auth.Session, files []CheckedFile) {
+			who, got = s, files
+		},
+	})
+	tok, _ := a.Token()
+	cookie := sessionCookie(t, postSession(h, `{"token":"`+tok+`"}`, nil))
+	postCheck(h, `[{"hash":"`+hashA+`","size":10,"name":"a.jpg","mime":"image/jpeg"},{"hash":"`+hashB+`","size":20,"name":"b.jpg"},{"hash":"`+hashA+`","size":10,"name":"dup.jpg"}]`, cookie)
+
+	if who.ID != cookie.Value {
+		t.Fatalf("OnCheck session = %q, want the caller's", who.ID)
+	}
+	want := []CheckedFile{
+		{Hash: hashA, Name: "a.jpg", Size: 10, MIME: "image/jpeg", Needed: true},
+		{Hash: hashB, Name: "b.jpg", Size: 20, Needed: false},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("OnCheck files = %+v, want %+v (duplicates once)", got, want)
+	}
+}

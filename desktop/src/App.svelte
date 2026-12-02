@@ -4,6 +4,7 @@
   import { app, start } from './lib/store.svelte';
   import Connect from './screens/Connect.svelte';
   import Placeholder from './screens/Placeholder.svelte';
+  import Transfers from './screens/Transfers.svelte';
 
   onMount(() => {
     void start();
@@ -16,7 +17,7 @@
     {#if app.screen === 'connect'}
       <Connect />
     {:else if app.screen === 'transfers'}
-      <Placeholder title="傳送" note="即時進度（多台手機）在下一步實作。" />
+      <Transfers />
     {:else if app.screen === 'history'}
       <Placeholder title="紀錄" note="收過的檔案列表在下一步實作。" />
     {:else}

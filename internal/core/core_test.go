@@ -222,8 +222,10 @@ func TestDeviceAndFileEvents(t *testing.T) {
 		t.Fatalf("file:skipped = %+v", skipped)
 	}
 
+	// One file (one hash) for this phone: sending the same content again under
+	// another name must not turn the stored file into a skipped one.
 	devices := h.e.Status().Devices
-	if len(devices) != 1 || devices[0].Stored != 1 || devices[0].Skipped != 1 || devices[0].StoredBytes != int64(len("photo bytes")) {
+	if len(devices) != 1 || devices[0].Total != 1 || devices[0].Stored != 1 || devices[0].Skipped != 0 || devices[0].StoredBytes != int64(len("photo bytes")) {
 		t.Fatalf("devices = %+v", devices)
 	}
 

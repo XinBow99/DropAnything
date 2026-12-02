@@ -71,14 +71,29 @@ type Result struct {
 	Device  string
 	// SessionID identifies the phone's session (empty outside a session).
 	SessionID string
+	// UploadID is the tus upload this result finishes.
+	UploadID string
 }
 
 // Failure describes a completed upload that could not be saved.
 type Failure struct {
 	Name      string
+	Hash      string
+	Size      int64
 	Reason    string
 	Device    string
 	SessionID string
+	UploadID  string
+}
+
+// Progress reports bytes received so far for an upload in flight.
+type Progress struct {
+	UploadID  string
+	SessionID string
+	Name      string
+	Hash      string
+	Size      int64
+	Offset    int64
 }
 
 // Config configures a Service.
@@ -92,6 +107,9 @@ type Config struct {
 	// OnFailed, if set, is called when a completed upload is rejected or
 	// cannot be saved.
 	OnFailed func(Failure)
+	// OnProgress, if set, is called about once a second per upload in flight,
+	// and once more when its request ends (possibly after OnDone).
+	OnProgress func(Progress)
 	// Logger receives errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -146,11 +164,31 @@ func New(cfg Config) (*Service, error) {
 		Logger:                    xslog.New(xslog.NewTextHandler(io.Discard, nil)),
 		PreUploadCreateCallback:   s.validate,
 		PreFinishResponseCallback: s.finish,
+		NotifyUploadProgress:      cfg.OnProgress != nil,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("upload: create tus handler: %w", err)
 	}
 	s.tus = tus
+	if cfg.OnProgress != nil {
+		// tusd sends on an unbuffered channel from inside each PATCH request:
+		// it must be drained for as long as the handler can receive requests.
+		go func() {
+			for ev := range tus.UploadProgress {
+				p := Progress{
+					UploadID: ev.Upload.ID,
+					Name:     ev.Upload.MetaData[MetaName],
+					Hash:     ev.Upload.MetaData[MetaHash],
+					Size:     ev.Upload.Size,
+					Offset:   ev.Upload.Offset,
+				}
+				if sess, ok := auth.FromContext(ev.Context); ok {
+					p.SessionID = sess.ID
+				}
+				cfg.OnProgress(p)
+			}
+		}()
+	}
 	return s, nil
 }
 
@@ -202,10 +240,11 @@ func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	binPath := info.Storage[filestore.StorageKeyPath]
 	infoPath := info.Storage[filestore.StorageKeyInfoPath]
 	res := Result{
-		Name: info.MetaData[MetaName],
-		Size: info.Size,
-		MIME: info.MetaData[MetaMIME],
-		Hash: info.MetaData[MetaHash],
+		Name:     info.MetaData[MetaName],
+		Size:     info.Size,
+		MIME:     info.MetaData[MetaMIME],
+		Hash:     info.MetaData[MetaHash],
+		UploadID: info.ID,
 	}
 	if sess, ok := auth.FromContext(hook.Context); ok {
 		res.Device = sess.Device
@@ -214,7 +253,7 @@ func (s *Service) finish(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	fail := func(reason string, err handler.Error) (handler.HTTPResponse, error) {
 		s.discard(binPath, infoPath)
 		if s.onFailed != nil {
-			s.onFailed(Failure{Name: res.Name, Reason: reason, Device: res.Device, SessionID: res.SessionID})
+			s.onFailed(Failure{Name: res.Name, Hash: res.Hash, Size: res.Size, Reason: reason, Device: res.Device, SessionID: res.SessionID, UploadID: res.UploadID})
 		}
 		return handler.HTTPResponse{}, err
 	}

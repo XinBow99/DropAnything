@@ -27,6 +27,9 @@ func (s *DesktopService) GetQRCode() (core.QRCode, error) { return s.engine.QRCo
 // RefreshQRCode replaces the one-time token now.
 func (s *DesktopService) RefreshQRCode() { s.engine.RefreshQR() }
 
+// GetTransfers returns every phone and file of this run, for the 傳送 screen.
+func (s *DesktopService) GetTransfers() core.Transfers { return s.engine.Transfers() }
+
 // ListInterfaces lists the network interfaces the QR code can use.
 func (s *DesktopService) ListInterfaces() []core.Interface { return s.engine.Interfaces() }
 

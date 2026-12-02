@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -43,6 +42,8 @@ const (
 	EventStatus          = "status:changed"   // Status
 	EventQR              = "qr:changed"       // QRCode
 	EventDeviceConnected = "device:connected" // Device
+	EventTransferDevice  = "transfer:device"  // Device, on every change
+	EventTransferFiles   = "transfer:files"   // []FileRow that changed
 	EventFileDone        = "file:done"        // FileEvent
 	EventFileSkipped     = "file:skipped"     // FileEvent
 	EventFileFailed      = "file:failed"      // FileEvent
@@ -67,18 +68,6 @@ type Interface struct {
 	Description string `json:"description"`
 	IP          string `json:"ip"`
 	Kind        string `json:"kind"` // wifi, hotspot, usb, ethernet, other, virtual
-}
-
-// Device is a phone that signed in during this run.
-type Device struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Addr        string    `json:"addr"`
-	ConnectedAt time.Time `json:"connectedAt"`
-	Stored      int       `json:"stored"`
-	Skipped     int       `json:"skipped"`
-	Failed      int       `json:"failed"`
-	StoredBytes int64     `json:"storedBytes"`
 }
 
 // Status is the snapshot the main screen shows.
@@ -106,6 +95,7 @@ type QRCode struct {
 // FileEvent describes one completed (or failed) upload.
 type FileEvent struct {
 	DeviceID string `json:"deviceId"`
+	Hash     string `json:"hash"`
 	Name     string `json:"name"`
 	Size     int64  `json:"size"`
 	Path     string `json:"path,omitempty"`
@@ -139,7 +129,8 @@ type Engine struct {
 	srvErr   string
 	chosen   netif.Interface
 	auto     bool
-	devices  map[string]*Device
+	devices  map[string]*deviceState // by session ID
+	finished map[string]bool         // tus upload IDs already completed
 	cancel   context.CancelFunc
 	shutdown bool
 
@@ -155,12 +146,13 @@ func New(store *settings.Store, emit Emit, opts Options) *Engine {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	e := &Engine{store: store, emit: emit, opts: opts, log: opts.Logger, devices: map[string]*Device{}}
+	e := &Engine{store: store, emit: emit, opts: opts, log: opts.Logger, devices: map[string]*deviceState{}, finished: map[string]bool{}}
 	e.auth = auth.New(auth.Options{OnRotate: func(string, time.Time) { e.emitQR() }})
 	e.handler = server.New(server.Config{
 		Mobile:    opts.Mobile,
 		Auth:      e.auth,
 		OnConnect: e.deviceConnected,
+		OnCheck:   e.filesChecked,
 		Files:     http.HandlerFunc(e.serveFiles),
 		Index:     indexProxy{e},
 		Progress:  &e.tracker,
@@ -194,6 +186,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.chooseInterface(cfg.Interface)
 	e.listen(cfg.Port)
 	go e.auth.Run(ctx)
+	go e.tickSpeeds(ctx)
 	e.emitStatus()
 	return nil
 }
@@ -377,7 +370,7 @@ func (e *Engine) newOutput(dir string) (*output, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc, err := upload.New(upload.Config{OutDir: dir, Store: index, OnDone: e.uploadDone, OnFailed: e.uploadFailed, Logger: e.log})
+	svc, err := upload.New(upload.Config{OutDir: dir, Store: index, OnDone: e.uploadDone, OnFailed: e.uploadFailed, OnProgress: e.uploadProgress, Logger: e.log})
 	if err != nil {
 		index.Close()
 		return nil, err
@@ -480,68 +473,6 @@ func (e *Engine) listen(port int) error {
 		}()
 	}
 	return nil
-}
-
-func (e *Engine) deviceConnected(s auth.Session) {
-	d := &Device{ID: s.ID[:12], Name: s.Device, Addr: s.Addr, ConnectedAt: s.CreatedAt}
-	e.mu.Lock()
-	e.devices[s.ID] = d
-	snapshot := *d
-	e.mu.Unlock()
-	e.emit(EventDeviceConnected, snapshot)
-	e.emitStatus()
-}
-
-func (e *Engine) uploadDone(r upload.Result) {
-	e.mu.Lock()
-	d := e.devices[r.SessionID]
-	if d != nil {
-		if r.Outcome == upload.Duplicate {
-			d.Skipped++
-		} else {
-			d.Stored++
-			d.StoredBytes += r.Size
-		}
-	}
-	e.mu.Unlock()
-
-	ev := FileEvent{Name: r.Name, Size: r.Size, Path: r.Path}
-	if d != nil {
-		ev.DeviceID = d.ID
-	}
-	if r.Outcome == upload.Duplicate {
-		e.tracker.Skipped(r.SessionID, 1)
-		e.emit(EventFileSkipped, ev)
-	} else {
-		e.tracker.Stored(r.SessionID, r.Size)
-		e.emit(EventFileDone, ev)
-	}
-	e.emitStatus()
-}
-
-func (e *Engine) uploadFailed(f upload.Failure) {
-	e.mu.Lock()
-	d := e.devices[f.SessionID]
-	if d != nil {
-		d.Failed++
-	}
-	e.mu.Unlock()
-	e.tracker.Failed(f.SessionID)
-	ev := FileEvent{Name: f.Name, Reason: f.Reason}
-	if d != nil {
-		ev.DeviceID = d.ID
-	}
-	e.emit(EventFileFailed, ev)
-	e.emitStatus()
-}
-
-func (e *Engine) deviceListLocked() []Device {
-	list := make([]Device, 0, len(e.devices))
-	for _, d := range e.devices {
-		list = append(list, *d)
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].ConnectedAt.Before(list[j].ConnectedAt) })
-	return list
 }
 
 func (e *Engine) emitStatus() { e.emit(EventStatus, e.Status()) }

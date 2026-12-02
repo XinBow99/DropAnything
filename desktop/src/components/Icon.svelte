@@ -5,7 +5,8 @@
 <script lang="ts" module>
   export type IconName =
     | 'logo' | 'qr' | 'transfer' | 'history' | 'settings' | 'wifi' | 'phone' | 'usb' | 'monitor'
-    | 'folder' | 'copy' | 'refresh' | 'check' | 'alert' | 'external';
+    | 'folder' | 'copy' | 'refresh' | 'check' | 'alert' | 'external'
+    | 'image' | 'video' | 'file' | 'check-circle' | 'minus-circle';
 </script>
 
 <script lang="ts">
@@ -52,6 +53,16 @@
     <path d="m5 12.5 4.5 4.5L19 7.5" />
   {:else if name === 'alert'}
     <circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16h.01" />
+  {:else if name === 'image'}
+    <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-4.5-4.5L6 21" />
+  {:else if name === 'video'}
+    <rect x="2" y="6" width="14" height="12" rx="2" /><path d="m16 10.5 6-3.5v10l-6-3.5" />
+  {:else if name === 'file'}
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" />
+  {:else if name === 'check-circle'}
+    <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.5 2.5L16 9.5" />
+  {:else if name === 'minus-circle'}
+    <circle cx="12" cy="12" r="9" /><path d="M8 12h8" />
   {:else if name === 'external'}
     <path d="M14 4h6v6" /><path d="M20 4 11 13" /><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
   {/if}

@@ -6,11 +6,12 @@
   import { onMount } from 'svelte';
   import Icon, { type IconName } from '../components/Icon.svelte';
   import { api, type InterfaceKind } from '../lib/api';
-  import { clockTime, countdown, formatBytes, kindLabel } from '../lib/format';
-  import { act, app, refreshInterfaces } from '../lib/store.svelte';
+  import { clockTime, countdown, formatBytes, kindLabel, percent } from '../lib/format';
+  import { act, app, deviceList, refreshInterfaces } from '../lib/store.svelte';
 
   const status = $derived(app.status);
   const usable = $derived(app.interfaces.filter((i) => i.kind !== 'virtual'));
+  const devices = $derived(deviceList());
 
   let now = $state(new Date());
   let copied = $state(false);
@@ -159,19 +160,24 @@
 
       <section aria-labelledby="device-title">
         <h2 id="device-title" class="mb-2.5 text-[15px] font-semibold">已連線的手機</h2>
-        {#if status && status.devices.length > 0}
+        {#if devices.length > 0}
           <ul class="divide-y divide-line rounded-xl border border-line">
-            {#each status.devices as d (d.id)}
+            {#each devices as d (d.id)}
               <li class="flex items-center gap-3 px-3.5 py-2.5">
                 <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text" aria-hidden="true"><Icon name="phone" /></span>
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="text-sm font-semibold">{d.name}</span>
                   <span class="text-[13px] text-muted tabular-nums">{d.addr} · {clockTime(d.connectedAt)} 連線</span>
                 </span>
-                <span class="text-[13px] text-muted tabular-nums">已收到 {d.stored} 個{d.skipped ? `，略過 ${d.skipped}` : ''}</span>
+                {#if d.active}
+                  <span class="text-[13px] font-semibold text-accent-text tabular-nums">傳送中 {percent(d.receivedBytes, d.neededBytes)}%</span>
+                {:else}
+                  <span class="text-[13px] text-muted tabular-nums">已收到 {d.stored} 個{d.skipped ? `，略過 ${d.skipped}` : ''}</span>
+                {/if}
               </li>
             {/each}
           </ul>
+          <button type="button" onclick={() => (app.screen = 'transfers')} class="mt-1.5 min-h-9 px-0.5 text-[13px] font-semibold text-accent-text">查看傳送進度</button>
         {:else}
           <p class="rounded-xl border border-dashed border-line p-4 text-center text-sm text-muted">還沒有手機連線。用手機掃描左邊的 QR code 開始。</p>
         {/if}

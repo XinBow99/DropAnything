@@ -10,8 +10,8 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit++;
   }
-  // Whole numbers for big values ("412 GB"), one decimal for small ones ("2.4 MB").
-  const digits = unit === 0 || value >= 100 ? 0 : 1;
+  // Whole numbers from 10 up ("38 MB", "412 GB"), one decimal below ("2.4 MB").
+  const digits = unit === 0 || value >= 10 ? 0 : 1;
   return `${value.toFixed(digits)} ${units[unit]}`;
 }
 
@@ -41,4 +41,38 @@ const KIND_LABEL: Record<InterfaceKind, string> = {
 
 export function kindLabel(kind: string): string {
   return KIND_LABEL[kind as InterfaceKind] ?? '其他網路';
+}
+
+/** "38 MB/s"; "—" when nothing is moving. */
+export function formatSpeed(bytesPerSecond: number): string {
+  return bytesPerSecond > 0 ? `${formatBytes(bytesPerSecond)}/s` : '—';
+}
+
+/** Rough time left: "不到 1 分鐘", "約 3 分鐘", "約 1 小時 20 分鐘"; "" when unknown. */
+export function formatEta(remainingBytes: number, bytesPerSecond: number): string {
+  if (remainingBytes <= 0 || bytesPerSecond <= 0) return '';
+  const minutes = Math.ceil(remainingBytes / bytesPerSecond / 60);
+  if (minutes <= 1) return '不到 1 分鐘';
+  if (minutes < 60) return `約 ${minutes} 分鐘`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `約 ${hours} 小時` : `約 ${hours} 小時 ${rest} 分鐘`;
+}
+
+const IMAGE_EXT = new Set(['heic', 'heif', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'dng', 'avif', 'tif', 'tiff', 'bmp']);
+const VIDEO_EXT = new Set(['mov', 'mp4', 'm4v', '3gp', 'hevc', 'avi', 'mkv', 'webm']);
+
+/** Icon category from the file name. */
+export function fileKind(name: string): 'image' | 'video' | 'file' {
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+  if (IMAGE_EXT.has(ext)) return 'image';
+  if (VIDEO_EXT.has(ext)) return 'video';
+  return 'file';
+}
+
+/** 0–100, rounded down so 100 only shows when everything arrived. */
+export function percent(done: number, total: number): number {
+  if (total <= 0) return 100;
+  return Math.min(100, Math.floor((done / total) * 100));
 }

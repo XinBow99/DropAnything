@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, type Screen } from '../lib/store.svelte';
+  import { app, deviceList, type Screen } from '../lib/store.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   const items: { id: Screen; label: string; icon: IconName }[] = [
@@ -10,7 +10,7 @@
   ];
 
   const status = $derived(app.status);
-  const connected = $derived(status?.devices.length ?? 0);
+  const sending = $derived(deviceList().filter((d) => d.active).length);
 </script>
 
 <nav aria-label="主選單" class="flex w-58 shrink-0 flex-col gap-5 border-r border-line bg-sidebar px-3.5 py-5">
@@ -46,8 +46,8 @@
         >
           <Icon name={item.icon} />
           <span class="flex-1">{item.label}</span>
-          {#if item.id === 'transfers' && connected > 0}
-            <span class="min-w-5 rounded-full bg-accent px-1.5 text-center text-xs font-semibold text-accent-ink" aria-label="{connected} 台手機已連線">{connected}</span>
+          {#if item.id === 'transfers' && sending > 0}
+            <span class="min-w-5 rounded-full bg-accent px-1.5 text-center text-xs font-semibold text-accent-ink" aria-label="{sending} 台手機正在傳送">{sending}</span>
           {/if}
         </button>
       </li>

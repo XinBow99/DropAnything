@@ -23,9 +23,10 @@ type harness struct {
 	out string
 	srv *httptest.Server
 
-	mu     sync.Mutex
-	done   []Result
-	failed []Failure
+	mu       sync.Mutex
+	done     []Result
+	failed   []Failure
+	progress []Progress
 }
 
 func newHarness(t *testing.T) *harness {
@@ -48,6 +49,11 @@ func newHarness(t *testing.T) *harness {
 		OnFailed: func(f Failure) {
 			h.mu.Lock()
 			h.failed = append(h.failed, f)
+			h.mu.Unlock()
+		},
+		OnProgress: func(p Progress) {
+			h.mu.Lock()
+			h.progress = append(h.progress, p)
 			h.mu.Unlock()
 		},
 	})
@@ -344,4 +350,43 @@ func TestRejectedUploads(t *testing.T) {
 			t.Fatalf("got %d, want 503", r.StatusCode)
 		}
 	})
+}
+
+func TestProgressIsReported(t *testing.T) {
+	h := newHarness(t)
+	content := strings.Repeat("x", 64*1024)
+	hash := hashOf(t, content)
+	resp, url := h.create(len(content), map[string]string{MetaName: "big.MOV", MetaHash: hash})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d", resp.StatusCode)
+	}
+	half := len(content) / 2
+	h.patch(url, 0, content[:half])
+	h.patch(url, half, content[half:])
+
+	// The final progress event of a request is sent when it ends; give it a moment.
+	deadline := time.Now().Add(2 * time.Second)
+	var got []Progress
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		got = append([]Progress(nil), h.progress...)
+		h.mu.Unlock()
+		if len(got) >= 2 && got[len(got)-1].Offset == int64(len(content)) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(got) < 2 {
+		t.Fatalf("progress events = %+v, want one per PATCH at least", got)
+	}
+	last := got[len(got)-1]
+	if last.Offset != int64(len(content)) || last.Size != int64(len(content)) || last.Hash != hash || last.Name != "big.MOV" || last.SessionID != "s1" {
+		t.Fatalf("last progress = %+v", last)
+	}
+	if got[0].Offset != int64(half) {
+		t.Errorf("first progress offset = %d, want %d", got[0].Offset, half)
+	}
+	if len(h.done) != 1 || h.done[0].UploadID == "" || h.done[0].UploadID != last.UploadID {
+		t.Fatalf("Result.UploadID = %+v, want the progress upload ID %q", h.done, last.UploadID)
+	}
 }

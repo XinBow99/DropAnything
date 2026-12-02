@@ -1,7 +1,7 @@
 // App-wide state, kept in sync with the Go side through events. Components
 // read `app` directly; only the functions here change it.
 
-import { api, errorText, on, type NetInterface, type QRCode, type Status } from './api';
+import { api, errorText, on, type Device, type FileRow, type NetInterface, type QRCode, type Status } from './api';
 
 export type Screen = 'connect' | 'transfers' | 'history' | 'settings';
 
@@ -10,6 +10,11 @@ export const app = $state({
   status: null as Status | null,
   qr: null as QRCode | null,
   interfaces: [] as NetInterface[],
+  /** Phones and their files in this run, updated live. */
+  transfers: {
+    devices: {} as Record<string, Device>,
+    files: {} as Record<string, FileRow>,
+  },
   /** Last error from an action the user took, shown until the next action. */
   error: '',
 });
@@ -22,7 +27,31 @@ export async function start(): Promise<void> {
   started = true;
   on('status:changed', (s) => (app.status = s));
   on('qr:changed', (q) => (app.qr = q));
-  await Promise.all([refreshStatus(), refreshQR(), refreshInterfaces()]);
+  on('transfer:device', (d) => (app.transfers.devices[d.id] = d));
+  on('transfer:files', (rows) => rows.forEach(putFile));
+  await Promise.all([refreshStatus(), refreshQR(), refreshInterfaces(), refreshTransfers()]);
+}
+
+/** Key of a file row: one phone's file, stable across retries. */
+export const fileKey = (f: Pick<FileRow, 'deviceId' | 'hash'>) => `${f.deviceId}/${f.hash}`;
+
+function putFile(row: FileRow): void {
+  app.transfers.files[fileKey(row)] = row;
+}
+
+async function refreshTransfers(): Promise<void> {
+  try {
+    const t = await api.getTransfers();
+    for (const d of t.devices) app.transfers.devices[d.id] = d;
+    t.files.forEach(putFile);
+  } catch (err) {
+    app.error = errorText(err);
+  }
+}
+
+/** Phones in the order they connected. */
+export function deviceList(): Device[] {
+  return Object.values(app.transfers.devices).sort((a, b) => a.connectedAt.localeCompare(b.connectedAt));
 }
 
 export async function refreshStatus(): Promise<void> {
