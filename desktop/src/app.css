@@ -30,6 +30,9 @@
   --canvas:      light-dark(#ffffff, #09090b);
   --sidebar:     light-dark(#fafafa, #111113);
   --surface:     light-dark(#f4f4f5, #1c1c1f);
+  /* Settings: rounded groups of rows on a tinted page. */
+  --inset:       light-dark(#f2f2f5, #09090b);
+  --group:       light-dark(#ffffff, #1c1c1f);
   --line:        light-dark(#e4e4e7, #2a2a2e);
   --ink:         light-dark(#18181b, #fafafa);
   --muted:       light-dark(#5f5f67, #a1a1aa);
@@ -46,6 +49,8 @@
   --color-canvas: var(--canvas);
   --color-sidebar: var(--sidebar);
   --color-surface: var(--surface);
+  --color-inset: var(--inset);
+  --color-group: var(--group);
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
@@ -71,6 +76,80 @@
 }
 
 @layer components {
+  /* One line of a SettingsGroup; a button or label when the whole line acts. */
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    inline-size: 100%;
+    min-block-size: 2.75rem;
+    padding: 0.5rem 1rem;
+    font-size: 0.9375rem;
+    text-align: start;
+  }
+  button.row:hover,
+  label.row:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  /* The group clips its corners, so the focus ring goes inside the line. */
+  .row:focus-visible,
+  .row:has(input:is([type="radio"], [type="checkbox"]):focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .row input:is([type="radio"], [type="checkbox"]):focus-visible {
+    outline: none;
+  }
+
+  /* On/off switch drawn on a native checkbox with role="switch". */
+  .switch {
+    position: relative;
+    flex-shrink: 0;
+    appearance: none;
+    inline-size: 3rem;
+    block-size: 1.75rem;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--muted) 60%, transparent);
+    cursor: pointer;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0.1875rem;
+    inset-inline-start: 0.1875rem;
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+  .switch:checked {
+    background: var(--accent);
+  }
+  .switch:checked::before {
+    translate: 1.25rem 0;
+  }
+  .switch:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .switch {
+      transition: background-color 0.2s;
+    }
+    .switch::before {
+      transition: translate 0.2s;
+    }
+  }
+  @media (forced-colors: active) {
+    .switch {
+      appearance: auto;
+    }
+    .switch::before {
+      content: none;
+    }
+  }
+
   /*
    * Progress bar on the native <progress> element (the WebView ignores
    * accent-color on it). Set --bar-fill to recolour, e.g. for a finished phone.
