@@ -1,0 +1,26 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import { app, start } from './lib/store.svelte';
+  import Connect from './screens/Connect.svelte';
+  import Placeholder from './screens/Placeholder.svelte';
+
+  onMount(() => {
+    void start();
+  });
+</script>
+
+<div class="flex h-dvh">
+  <Sidebar />
+  <main class="min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-12">
+    {#if app.screen === 'connect'}
+      <Connect />
+    {:else if app.screen === 'transfers'}
+      <Placeholder title="傳送" note="即時進度（多台手機）在下一步實作。" />
+    {:else if app.screen === 'history'}
+      <Placeholder title="紀錄" note="收過的檔案列表在下一步實作。" />
+    {:else}
+      <Placeholder title="設定" note="設定頁在下一步實作。現在可以在「連線手機」變更輸出資料夾和網路。" />
+    {/if}
+  </main>
+</div>

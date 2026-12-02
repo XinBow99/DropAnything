@@ -9,3 +9,8 @@ mobile/dist/*
 
 # Local test output (e.g. --out wtf)
 /wtf/
+
+# Desktop UI
+desktop/node_modules/
+desktop/dist/*
+!desktop/dist/.gitkeep

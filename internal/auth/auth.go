@@ -85,6 +85,17 @@ func (m *Manager) Token() (string, time.Time) {
 	return tok, exp
 }
 
+// Rotate replaces the token right away, e.g. when the user asks for a fresh
+// QR code. The old token stops working immediately.
+func (m *Manager) Rotate() (string, time.Time) {
+	m.mu.Lock()
+	m.rotateLocked()
+	tok, exp := m.token, m.expires
+	m.mu.Unlock()
+	m.notify(tok, exp)
+	return tok, exp
+}
+
 // Redeem exchanges a valid token for a new session and immediately replaces
 // the token, so the same QR code cannot be used twice. device and addr only
 // describe the phone for the UI.

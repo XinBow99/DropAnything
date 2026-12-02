@@ -141,3 +141,26 @@ func TestOnRotateMayCallBack(t *testing.T) {
 		t.Fatal("OnRotate deadlocked")
 	}
 }
+
+func TestRotate(t *testing.T) {
+	m, clock, rot := newTestManager()
+	old, _ := m.Token()
+	clock.Advance(3 * time.Minute)
+
+	tok, exp := m.Rotate()
+	if tok == old {
+		t.Fatal("Rotate kept the old token")
+	}
+	if want := clock.Now().Add(10 * time.Minute); !exp.Equal(want) {
+		t.Errorf("expires = %v, want a fresh 10 minutes (%v)", exp, want)
+	}
+	if rot.count() != 1 || rot.tokens[0] != tok {
+		t.Errorf("OnRotate calls = %v", rot.tokens)
+	}
+	if _, err := m.Redeem(old, "x", ""); err != ErrInvalidToken {
+		t.Errorf("old token still works after Rotate: %v", err)
+	}
+	if _, err := m.Redeem(tok, "x", ""); err != nil {
+		t.Errorf("new token rejected: %v", err)
+	}
+}

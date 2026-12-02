@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens, shared with the phone page (mobile/src/style.css). Components
+ * use the semantic names (bg-canvas, text-muted, ...); light and dark mode are
+ * switched here only.
+ */
+:root {
+  color-scheme: light dark;
+
+  --canvas: #ffffff;
+  --sidebar: #fafafa;
+  --surface: #f4f4f5;
+  --line: #e4e4e7;
+  --ink: #18181b;
+  --muted: #5f5f67;
+  --accent: #2563eb;
+  --accent-soft: #e8efff;
+  --accent-ink: #ffffff;
+  --accent-text: #1d4ed8;
+  --success: #15803d;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+
+  @media (prefers-color-scheme: dark) {
+    --canvas: #09090b;
+    --sidebar: #111113;
+    --surface: #1c1c1f;
+    --line: #2a2a2e;
+    --ink: #fafafa;
+    --muted: #a1a1aa;
+    --accent: #3b82f6;
+    --accent-soft: #172554;
+    --accent-ink: #ffffff;
+    --accent-text: #93c5fd;
+    --success: #4ade80;
+    --danger: #f87171;
+    --danger-soft: #2a1215;
+  }
+
+  accent-color: var(--accent);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei UI", "PingFang TC", "Noto Sans TC", sans-serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+}
