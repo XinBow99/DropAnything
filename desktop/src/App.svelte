@@ -14,7 +14,8 @@
 
 <div class="flex h-dvh">
   <Sidebar />
-  <main class="min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-12">
+  <!-- relative: absolute children (sr-only labels) stay inside this scroll area instead of stretching the page, which would let the whole window scroll. -->
+  <main class="relative min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-12">
     {#if app.screen === 'connect'}
       <Connect />
     {:else if app.screen === 'transfers'}

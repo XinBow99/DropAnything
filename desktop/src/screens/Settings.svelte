@@ -231,7 +231,8 @@
         <legend class="sr-only">主題</legend>
         <div class="grid grid-cols-3 gap-3">
           {#each themes as t (t.value)}
-            <label class="flex cursor-pointer flex-col gap-2.5 rounded-lg border border-line p-2.5 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
+            <!-- relative: keeps the sr-only (absolute) radio inside the card; otherwise it sits far down the page, the page scrolls, and focusing it shifts the whole window. -->
+            <label class="relative flex cursor-pointer flex-col gap-2.5 rounded-lg border border-line p-2.5 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
               <!-- Preview: each half pins its scheme (scheme-* classes, see app.css), so the tokens show that theme. -->
               <span class="flex h-14 overflow-hidden rounded-md border border-line" aria-hidden="true">
                 {#each t.swatch ? [t.swatch] : ['light', 'dark'] as scheme (scheme)}
