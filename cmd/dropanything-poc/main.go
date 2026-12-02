@@ -31,11 +31,15 @@ import (
 	"github.com/XinBow99/DropAnything/mobile"
 )
 
+// version is set at build time: go build -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
 type options struct {
-	out      string
-	port     int
-	iface    string
-	qrInvert bool
+	out         string
+	port        int
+	iface       string
+	qrInvert    bool
+	showVersion bool
 }
 
 func main() {
@@ -51,8 +55,13 @@ func run() error {
 	flag.IntVar(&opt.port, "port", 8765, "TCP port to listen on")
 	flag.StringVar(&opt.iface, "iface", "", "interface name or IP to put in the QR code (default: best guess)")
 	flag.BoolVar(&opt.qrInvert, "qr-invert", false, "invert QR colours (use on light-background terminals)")
+	flag.BoolVar(&opt.showVersion, "version", false, "print the version and exit")
 	flag.Parse()
 
+	if opt.showVersion {
+		fmt.Println("dropanything-poc", version)
+		return nil
+	}
 	if opt.out == "" {
 		flag.Usage()
 		return errors.New("--out is required")
