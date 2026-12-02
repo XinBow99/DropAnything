@@ -101,6 +101,12 @@ jobs:
           base="DropAnything_${VERSION}_${{ matrix.name }}"
           case "$GOOS" in
             windows)
+              # The exe's icon (File Explorer, shortcuts) and Properties details.
+              # The tool itself runs on the runner, so not for the target GOARCH.
+              env -u GOOS -u GOARCH go run github.com/tc-hib/go-winres@v0.3.3 simply --arch "$GOARCH" --out cmd/dropanything/rsrc \
+                --icon cmd/dropanything/appicon.png --manifest none \
+                --product-name DropAnything --file-description DropAnything --original-filename DropAnything.exe \
+                --product-version "$VERSION" --file-version "$VERSION"
               # Pure Go on Windows (no cgo), so arm64 cross-compiles here.
               CGO_ENABLED=0 go build -trimpath -tags production -ldflags "-H windowsgui $ldflags" -o "out/$base.exe" ./cmd/dropanything
               ;;
