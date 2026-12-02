@@ -1,43 +1,142 @@
-# Publishes a GitHub release when a version tag is pushed:
+# Continuous delivery: every push to main (a merged pull request) becomes a
+# release.
 #
-#   git tag v0.1.0 && git push origin v0.1.0
-#
-# It runs the full CI (every gate must pass), then attaches the built
-# binaries and a SHA256SUMS.txt to a release named after the tag. Tags
-# starting with v0. or containing "-" (v1.0.0-rc.1) are marked pre-release.
+#   1. version   next x.y.z from the commits since the last x.y.z tag
+#                (scripts/next-version.sh: feat → y, fix/other → z, ! → x)
+#   2. ci        the full CI (every gate must pass)
+#   3. desktop   the desktop app built natively for Windows, macOS and Linux
+#   4. publish   tag x.y.z on the commit and a GitHub release with the files
+#                and SHA256SUMS.txt (0.x versions are marked pre-release)
 #
 # Rollback: mark the bad release as pre-release or delete it on GitHub
-# (Releases → Edit / Delete); the previous release stays available. Fix
-# forward with a new tag rather than moving an existing one.
+# (Releases → Edit / Delete), then fix forward with a new merge. Never move a
+# published tag.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: Next version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags and history for the version bump
+
+      - id: next
+        name: Compute next version
+        run: |
+          version="$(bash scripts/next-version.sh)"
+          if [ -z "$version" ]; then
+            echo "No new commits since the last release; nothing to do."
+          elif git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "::error::Tag $version already exists"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Next version: ${version:-none}"
+
   ci:
+    needs: version
+    if: needs.version.outputs.version != ''
     uses: ./.github/workflows/ci.yml
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ needs.version.outputs.version }}
 
-  release:
-    name: Publish release
-    needs: ci
+  desktop:
+    name: Desktop ${{ matrix.name }}
+    needs: [version, ci]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-amd64, os: windows-latest, goos: windows, goarch: amd64 }
+          - { name: windows-arm64, os: windows-latest, goos: windows, goarch: arm64 }
+          - { name: macos-arm64, os: macos-latest, goos: darwin, goarch: arm64 }
+          - { name: linux-amd64, os: ubuntu-latest, goos: linux, goarch: amd64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Built and checked by the ci job above.
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-dist
+          path: mobile/dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-dist
+          path: desktop/dist
+
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p out
+          ldflags="-X main.version=$VERSION"
+          base="DropAnything_${VERSION}_${{ matrix.name }}"
+          case "$GOOS" in
+            windows)
+              # Pure Go on Windows (no cgo), so arm64 cross-compiles here.
+              CGO_ENABLED=0 go build -trimpath -tags production -ldflags "-H windowsgui $ldflags" -o "out/$base.exe" ./cmd/dropanything
+              ;;
+            darwin)
+              go build -trimpath -tags production -ldflags "$ldflags" -o DropAnything ./cmd/dropanything
+              app=DropAnything.app
+              mkdir -p "$app/Contents/MacOS"
+              mv DropAnything "$app/Contents/MacOS/DropAnything"
+              sed "s/__VERSION__/$VERSION/g" build/macos/Info.plist > "$app/Contents/Info.plist"
+              ditto -c -k --keepParent "$app" "out/$base.zip"
+              ;;
+            linux)
+              go build -trimpath -tags production -ldflags "$ldflags" -o DropAnything ./cmd/dropanything
+              tar -czf "out/$base.tar.gz" DropAnything
+              ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.name }}
+          path: out/
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ needs.version.outputs.version }}
+    needs: [version, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: dropanything-poc-*
+          pattern: release-*
           path: release
           merge-multiple: true
 
@@ -45,15 +144,28 @@ jobs:
         working-directory: release
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
 
-      - name: Create release
+      - name: Create tag and release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           prerelease=""
-          if [[ "$TAG" == v0.* || "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
-          gh release create "$TAG" release/* \
+          if [[ "$VERSION" == 0.* ]]; then prerelease="--prerelease"; fi
+          cat > notes.md <<'EOF'
+          ## 下載
+
+          | 系統 | 檔案 |
+          |---|---|
+          | Windows（一般電腦） | `DropAnything_*_windows-amd64.exe` |
+          | Windows（ARM 筆電） | `DropAnything_*_windows-arm64.exe` |
+          | macOS（Apple Silicon） | `DropAnything_*_macos-arm64.zip`，解壓縮後把 DropAnything 拖到「應用程式」 |
+          | Linux | `DropAnything_*_linux-amd64.tar.gz`，需要先安裝 GTK4 和 WebKitGTK 6 |
+
+          程式還沒有程式碼簽章：Windows 可能出現 SmartScreen 警告（按「其他資訊」→「仍要執行」）；macOS 第一次請在 App 上按右鍵 →「打開」。第一次執行時，防火牆詢問請按「允許」。
+          EOF
+          gh release create "$VERSION" release/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "DropAnything $VERSION" \
+            --notes-file notes.md \
             --generate-notes \
             $prerelease
