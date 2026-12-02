@@ -144,13 +144,20 @@ jobs:
         run: go vet ./...
 
       # The race detector needs cgo, which the Linux runner has out of the box.
-      - name: Test (race detector)
-        if: runner.os == 'Linux'
-        run: go test -race ./...
-
+      # Failing test lines are re-emitted as annotations, so they show on the
+      # pull request without opening the log.
       - name: Test
-        if: runner.os != 'Linux'
-        run: go test ./...
+        shell: bash
+        env:
+          RACE: ${{ runner.os == 'Linux' && '-race' || '' }}
+        run: |
+          set +e
+          go test $RACE ./... 2>&1 | tee test.log
+          status=${PIPESTATUS[0]}
+          grep -E -- '--- FAIL|^FAIL|_test\.go:[0-9]+:|panic:' test.log | head -50 | while IFS= read -r line; do
+            echo "::error title=go test ($RUNNER_OS)::$line"
+          done
+          exit $status
 
       - name: Vulnerability check
         if: runner.os == 'Linux'
