@@ -33,9 +33,9 @@ go build -o bin/dropanything-poc.exe ./cmd/dropanything-poc
 
 | # | 步驟 | 預期結果 |
 |---|---|---|
-| B1 | 「照片／影片」選 5 張照片 | 每列依序顯示：計算中 → 檢查中 → 上傳中 N% → 完成；終端機印出 `Received ... (verified)` |
-| B2 | 同一批再選一次 | 全部顯示「跳過：電腦上已經有了」，輸出資料夾不會多出 `_1` 檔案 |
-| B3 | 同一次選檔中重複選到同一張 | 第二張顯示「跳過：和清單中另一個檔案內容相同」 |
+| B1 | 「照片／影片」選 5 張照片 | 每列依序顯示：準備中 → 檢查中 → 上傳中 N% → 已傳送（綠色勾勾）；終端機印出 `Received ... (verified)` |
+| B2 | 同一批再選一次 | 全部顯示「電腦上已經有了」（灰色減號），輸出資料夾不會多出 `_1` 檔案 |
+| B3 | 同一次選檔中重複選到同一張 | 第二張顯示「和另一個檔案內容相同」 |
 | B4 | 重開 CLI，再選同一批 | 終端機顯示 `Known files: N`，手機上全部跳過 |
 | B5 | 刪掉輸出資料夾裡的一個檔案，再上傳它 | 可以正常重新上傳 |
 | B6 | 重新整理頁面後 | 連線訊息會顯示「這次連線電腦已收到 N 個、跳過 M 個」 |
@@ -61,9 +61,9 @@ go build -o bin/dropanything-poc.exe ./cmd/dropanything-poc
 
 | # | 步驟 | 預期結果 |
 |---|---|---|
-| D1 | 一次選 1000 張以上的照片 | 頁面不會卡死，清單可以捲動；同時最多 2 個「計算中」、3 個「上傳中」 |
+| D1 | 一次選 1000 張以上的照片 | 頁面不會卡死，清單可以捲動；同時最多 2 個「準備中」、3 個「上傳中」 |
 | D2 | 上傳過程中觀察 | 手機不發燙到降速、Safari 不會重新載入頁面（iOS 記憶體不足時會這樣） |
-| D3 | 全部完成後 | 頁面摘要和終端機的 `Received` 行數一致 |
+| D3 | 全部完成後 | 頁面上方「已傳送 N 個」和終端機的 `Received` 行數一致 |
 
 ## E. iPhone 原檔驗證（需求 1，最重要）
 
@@ -75,7 +75,7 @@ exiftool -FileType -MIMEType -ImageSize -DateTimeOriginal -GPSPosition -ContentI
 
 | # | 項目 | 「照片／影片」 | 「任何檔案」（從「檔案」App 選） | 要記錄的資訊 |
 |---|---|---|---|---|
-| E1 | HEIC 照片 | | | 清單顯示的類型（`image/heic` 或 `image/jpeg`）、副檔名、exiftool 的 FileType |
+| E1 | HEIC 照片 | | | 清單上的副檔名（`.HEIC` 或 `.JPG`）、收到的檔案的副檔名、exiftool 的 FileType |
 | E2 | EXIF / GPS | | | `DateTimeOriginal`、`GPSPosition` 是否還在 |
 | E3 | Live Photo | | | 是否同時收到 `.HEIC` 和 `.MOV`；兩者的 `ContentIdentifier` 是否相同 |
 | E4 | 2 GB 影片 | | | 收到的大小是否和原檔相同（iOS 可能會先壓縮，出現「正在準備…」） |
