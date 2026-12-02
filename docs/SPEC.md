@@ -11,8 +11,8 @@ MVP 以照片／影片備份為主，但架構要支援任意檔案類型，之�
 - 不做：跨網路 / WebRTC / TURN、背景自動備份、相簿瀏覽
 
 ## 技術棧
-- 桌面：Go + Wails v2（單一執行檔，含系統匣）
-- 桌面 UI：Svelte（Vite）
+- 桌面：Go + Wails v3（單一執行檔，內建系統匣）
+- 桌面 UI：Svelte 5（Vite）+ Tailwind CSS
 - 手機網頁：TypeScript（Vite），build 後 embed 進 Go 執行檔
 - 上傳：tus 協定（Go 用 github.com/tus/tusd/v2，前端用 tus-js-client）
 - Hash：前端在 Web Worker 用 hash-wasm 算 BLAKE3；server 端用 lukechampine.com/blake3 重算
@@ -79,8 +79,8 @@ type Handler interface {
 
 ## 開發階段（每階段完成後停下來，說明怎麼測試）
 - 階段 1（PoC，先不用 Wails）：純 Go CLI + 手機網頁，用 --out 參數指定輸出資料夾，終端機印出 QR，可以上傳、續傳、去重，檔案先直接存到輸出資料夾。驗證 iPhone HEIC / Live Photo / 2GB 影片收到的是原檔。
-- 階段 2：儲存 + organizer（四個 handler）。
-- 階段 3：Wails 桌面 UI（含 outputDir 選擇）+ 系統匣 + 事件推播。
+- 階段 2：Wails 桌面 UI（含 outputDir 選擇）+ 系統匣 + 事件推播。設計稿：https://claude.ai/artifact/K8T1bkpp85JV55xGmxskAz
+- 階段 3：儲存（SQLite）+ organizer（四個 handler）。
 - 階段 4：打包（Windows exe、Mac app），處理防火牆引導。
 
 ## 程式風格
@@ -89,10 +89,22 @@ type Handler interface {
 - 不要自行加入範圍外的功能
 
 ## 已確認的決策（2026-12-02）
-- 階段 1 的去重索引存成 JSONL（{outputDir}/.dropanything/index.jsonl），透過 dedup.Store 介面，階段 2 換成 SQLite。
+- 階段 1 的去重索引存成 JSONL（{outputDir}/.dropanything/index.jsonl），透過 dedup.Store 介面，階段 3 換成 SQLite。
 - 只用 HTTP，不用 HTTPS（自簽憑證會跳警告）。因此 Wake Lock、Service Worker 不可用；頁面提示「上傳中請保持螢幕開啟」，鎖屏後靠 tus 續傳接回。
 - 預設 port 8765。token 被兌換或過期後自動換新並重印 QR，讓第二支手機也能連。
-- session cookie：HttpOnly、SameSite=Strict，存在記憶體（階段 2 進 SQLite）。
+- session cookie：HttpOnly、SameSite=Strict，存在記憶體（階段 3 進 SQLite）。
 - tus 的 fingerprint 改用檔案 hash，重新選同一個檔案也能續傳。分塊 8 MiB。
 - 前端併發佇列用 vitest 測試（只用在開發）。
-- 階段 1 的 CLI 放在 cmd/dropanything-poc，根目錄留給階段 3 的 Wails 專案。
+- 階段 1 的 CLI 放在 cmd/dropanything-poc；桌面程式在 cmd/dropanything，UI 原始碼在 desktop/。
+
+## 已確認的決策（2026-12-02，階段 2）
+- 階段順序調整：先做桌面 UI（階段 2），儲存與 organizer 移到階段 3。
+- 桌面框架改用 Wails v3（v3.1.0 穩定版）：系統匣是內建功能，Windows 和 macOS 都能用；v2 需要第三方系統匣，在 macOS 會和 Wails 搶主執行緒。
+- 歷史紀錄頁先讀現有的 JSONL 索引（檔名、大小、類型、路徑、時間），不含來源裝置；階段 3 有 SQLite 後再補。
+- 多台手機同時傳送：每台手機一個 session，UI 以「名稱（IP）」區分同型號的手機。
+- internal/core 的 Engine 負責設定、上傳流程與伺服器，輸出資料夾和連接埠可在執行中切換，不需重啟程式。
+- 設定存在使用者設定資料夾（Windows 為 `%AppData%\DropAnything\settings.json`）。
+- organizer 提前在階段 2 完成（使用者要求）。階段 3 只剩 SQLite 儲存。拍攝時間依序取自：JPEG/TIFF/DNG 的 EXIF、HEIC/HEIF 容器內的 EXIF（自寫 ISOBMFF 解析）、MOV/MP4 的 mvhd 建立時間；都讀不到才用手機傳來的 lastModified，再不行用收到的時間。
+- Live Photo 以「同名 .MOV ＋ 照片」配對：影片晚到就放進照片的資料夾；影片先到（已放在 Videos/）時，照片到達後把影片搬過去並更新索引路徑。
+- 整理方式在設定頁即時切換，只影響之後收到的檔案。
+- 「智慧分類」先保留：設定值 `smart` 已定義、設定頁顯示但不能選（標示「之後推出」），目前行為等同依拍攝日期整理。實際分類規則待定，之後以新的 organizer handler 加在依日期 handler 前面。

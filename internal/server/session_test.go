@@ -207,3 +207,12 @@ func TestFilesRequireSession(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionRecordsClientIP(t *testing.T) {
+	s, h, connected := newTestServer(t)
+	tok, _ := s.auth.Token()
+	postSession(h, `{"token":"`+tok+`"}`, nil) // httptest uses RemoteAddr 192.0.2.1:1234
+	if len(*connected) != 1 || (*connected)[0].Addr != "192.0.2.1" {
+		t.Fatalf("connected = %+v, want Addr 192.0.2.1", *connected)
+	}
+}

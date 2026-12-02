@@ -1,6 +1,7 @@
 # Quality gates for every push and pull request:
-#   mobile web: typecheck → unit tests → build → npm audit
-#   Go:         gofmt → vet → tests (race detector on Linux) → govulncheck
+#   mobile web:  typecheck → unit tests → build → npm audit
+#   desktop UI:  svelte-check → unit tests → build → npm audit
+#   Go:          gofmt → vet → tests (race detector on Linux) → govulncheck
 #   build:      cross-compiled CLI binaries with the mobile app embedded
 # release.yml reuses this workflow (workflow_call) to build tagged releases.
 name: CI
@@ -63,9 +64,47 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+  desktop:
+    name: Desktop UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Security audit
+        run: npm audit --audit-level=high
+
+      # The desktop app embeds this build (desktop/embed.go).
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-dist
+          path: desktop/dist/
+          include-hidden-files: true
+          retention-days: 7
+
   go:
     name: Go (${{ matrix.os }})
-    needs: mobile
+    needs: [mobile, desktop]
     strategy:
       fail-fast: false
       matrix:
@@ -83,10 +122,20 @@ jobs:
           name: mobile-dist
           path: mobile/dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-dist
+          path: desktop/dist
+
+      # Wails (cmd/dropanything) builds against GTK4 + WebKitGTK 6 on Linux.
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+
       - name: Check formatting
         if: runner.os == 'Linux'
         run: |
-          unformatted="$(gofmt -l cmd internal mobile/embed.go)"
+          unformatted="$(gofmt -l cmd internal mobile/embed.go desktop/embed.go)"
           if [ -n "$unformatted" ]; then
             echo "Run gofmt -w on:"; echo "$unformatted"; exit 1
           fi
@@ -95,13 +144,20 @@ jobs:
         run: go vet ./...
 
       # The race detector needs cgo, which the Linux runner has out of the box.
-      - name: Test (race detector)
-        if: runner.os == 'Linux'
-        run: go test -race ./...
-
+      # Failing test lines are re-emitted as annotations, so they show on the
+      # pull request without opening the log.
       - name: Test
-        if: runner.os != 'Linux'
-        run: go test ./...
+        shell: bash
+        env:
+          RACE: ${{ runner.os == 'Linux' && '-race' || '' }}
+        run: |
+          set +e
+          go test $RACE ./... 2>&1 | tee test.log
+          status=${PIPESTATUS[0]}
+          grep -E -- '--- FAIL|^FAIL|_test\.go:[0-9]+:|panic:' test.log | head -50 | while IFS= read -r line; do
+            echo "::error title=go test ($RUNNER_OS)::$line"
+          done
+          exit $status
 
       - name: Vulnerability check
         if: runner.os == 'Linux'

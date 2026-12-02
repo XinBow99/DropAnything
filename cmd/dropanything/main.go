@@ -1,0 +1,98 @@
+// Command dropanything is the DropAnything desktop app: a window (Wails v3,
+// Svelte UI in desktop/) plus a tray icon around internal/core, which runs the
+// server the phones upload to. Closing the window can keep the server running
+// in the tray.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/XinBow99/DropAnything/desktop"
+	"github.com/XinBow99/DropAnything/internal/core"
+	"github.com/XinBow99/DropAnything/internal/settings"
+	"github.com/XinBow99/DropAnything/mobile"
+)
+
+// version is set at build time: go build -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	settingsPath, err := settings.DefaultPath()
+	if err != nil {
+		return err
+	}
+
+	svc := &DesktopService{settingsPath: settingsPath}
+	var show func()
+	app := application.New(application.Options{
+		Name:        "DropAnything",
+		Description: "把手機的照片和檔案透過區網傳到電腦",
+		Services:    []application.Service{application.NewService(svc)},
+		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(desktop.Dist())},
+		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
+		// A second copy would fight over the port; bring the first one forward instead.
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID:               "io.github.xinbow99.dropanything",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
+		},
+	})
+
+	engine := core.New(settings.NewStore(settingsPath),
+		func(name string, data any) { app.Event.Emit(name, data) },
+		core.Options{Mobile: mobile.Dist()})
+
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:     "DropAnything",
+		Width:     1120,
+		Height:    760,
+		MinWidth:  760,
+		MinHeight: 560,
+		URL:       "/",
+	})
+	show = func() {
+		window.Show()
+		window.UnMinimise()
+		window.Focus()
+	}
+	svc.engine, svc.app, svc.window = engine, app, window
+
+	// Requirement: closing the window keeps the server running in the tray.
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if engine.Settings().CloseToTray {
+			window.Hide()
+			e.Cancel()
+			return
+		}
+		app.Quit()
+	})
+
+	tray := app.SystemTray.New()
+	tray.SetIcon(trayIcon())
+	tray.SetTooltip("DropAnything")
+	menu := app.NewMenu()
+	menu.Add("開啟 DropAnything").OnClick(func(*application.Context) { show() })
+	menu.AddSeparator()
+	menu.Add("結束 DropAnything").OnClick(func(*application.Context) { app.Quit() })
+	tray.SetMenu(menu)
+	tray.OnClick(show)
+
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if err := engine.Start(context.Background()); err != nil {
+			app.Logger.Error("start engine", "err", err)
+		}
+	})
+
+	return app.Run()
+}

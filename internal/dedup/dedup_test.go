@@ -142,3 +142,56 @@ func TestConcurrentAdd(t *testing.T) {
 func jsonString(s string) string {
 	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
 }
+
+func TestListNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, filepath.Join(dir, "index.jsonl"))
+	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for i, name := range []string{"old.jpg", "new.jpg", "mid.jpg"} {
+		at := base.Add(map[string]time.Duration{"old.jpg": 0, "mid.jpg": time.Hour, "new.jpg": 2 * time.Hour}[name])
+		if err := s.Add(Record{Hash: hashOf(byte('a' + i)), Name: name, Path: filepath.Join(dir, name), StoredAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The same content stored again replaces its entry instead of adding one.
+	if err := s.Add(Record{Hash: hashOf('a'), Name: "old.jpg", Path: filepath.Join(dir, "old again.jpg"), StoredAt: base.Add(3 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := s.List()
+	var names []string
+	for _, r := range got {
+		names = append(names, filepath.Base(r.Path))
+	}
+	want := []string{"old again.jpg", "new.jpg", "mid.jpg"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("List = %v, want %v", names, want)
+	}
+}
+
+func TestRelocate(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(dir, "index.jsonl")
+	s := open(t, index)
+	oldPath := storedFile(t, dir, "IMG_1.MOV")
+	if err := s.Add(Record{Hash: hashOf('a'), Name: "IMG_1.MOV", Path: oldPath}); err != nil {
+		t.Fatal(err)
+	}
+	newPath := filepath.Join(dir, "moved.MOV")
+	if err := os.Rename(oldPath, newPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Relocate(oldPath, newPath); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.Has(hashOf('a')); !ok {
+		t.Fatal("moved file no longer counts as stored")
+	}
+	s.Close()
+	if got := open(t, index).List(); len(got) != 1 || got[0].Path != newPath {
+		t.Fatalf("after reopen: %+v", got)
+	}
+	if err := open(t, filepath.Join(dir, "other.jsonl")).Relocate("nope", "x"); err == nil {
+		t.Fatal("relocating an unknown path should fail")
+	}
+}

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo/dropanything.svg" width="96" height="96" alt="DropAnything logo: a cat peeking out of a box">
+
 # DropAnything
 
 **A fast, private, and cross-platform LAN file sharing app.**
@@ -56,27 +58,28 @@ DropAnything/
 
 ### Build from source
 
-Requirements: Go 1.26+, Node.js 20.19+ (or 22.12+), [Wails v2](https://wails.io).
+Requirements: Go 1.26+, Node.js 20.19+ (or 22.12+). The desktop app uses [Wails v3](https://v3.wails.io) as a Go library; no Wails CLI is needed.
 
-```bash
+```powershell
 git clone https://github.com/XinBow99/DropAnything.git
 cd DropAnything
 
-# build the mobile web client
-cd mobile && npm install && npm run build && cd ..
+# release build: no console window, no developer tools
+./scripts/build-desktop.ps1
 
-# run in dev mode
-wails dev
+# development build: console window with logs, right-click "Inspect"
+./scripts/build-desktop.ps1 -Dev
 
-# production build
-wails build
+./bin/DropAnything.exe
 ```
+
+The script builds `mobile/` and `desktop/` with npm, then the Go app with both embedded. On macOS/Linux, run the same steps by hand: `npm run build` in both folders, then `go build -tags production -o bin/DropAnything ./cmd/dropanything`.
 
 ### Tech stack
 
 | Part | Tech |
 |---|---|
-| Desktop app | Go, Wails v2, Svelte |
+| Desktop app | Go, Wails v3, Svelte 5, Tailwind CSS |
 | Mobile client | TypeScript, Vite (served by the desktop app) |
 | Upload | [tus](https://tus.io) resumable protocol (tusd / tus-js-client) |
 | Hashing | BLAKE3 via hash-wasm in a Web Worker |
@@ -152,27 +155,28 @@ DropAnything/
 
 ### 從原始碼建置
 
-需求：Go 1.26+、Node.js 20.19+（或 22.12+）、[Wails v2](https://wails.io)。
+需求：Go 1.26+、Node.js 20.19+（或 22.12+）。桌面程式把 [Wails v3](https://v3.wails.io) 當成 Go 套件使用，不需要安裝 Wails CLI。
 
-```bash
+```powershell
 git clone https://github.com/XinBow99/DropAnything.git
 cd DropAnything
 
-# 建置手機網頁
-cd mobile && npm install && npm run build && cd ..
+# 正式版：沒有終端機視窗，也沒有開發者工具
+./scripts/build-desktop.ps1
 
-# 開發模式
-wails dev
+# 開發版：保留終端機視窗（顯示 log）和右鍵「檢查」
+./scripts/build-desktop.ps1 -Dev
 
-# 正式建置
-wails build
+./bin/DropAnything.exe
 ```
+
+腳本會先用 npm 建置 `mobile/` 和 `desktop/`，再把兩者包進 Go 程式。macOS／Linux 請手動執行同樣的步驟：兩個資料夾各跑 `npm run build`，再執行 `go build -tags production -o bin/DropAnything ./cmd/dropanything`。
 
 ### 技術棧
 
 | 部分 | 技術 |
 |---|---|
-| 桌面程式 | Go、Wails v2、Svelte |
+| 桌面程式 | Go、Wails v3、Svelte 5、Tailwind CSS |
 | 手機端 | TypeScript、Vite（由桌面程式提供） |
 | 上傳 | [tus](https://tus.io) 可續傳協定（tusd / tus-js-client） |
 | Hash | BLAKE3（hash-wasm，在 Web Worker 中執行） |

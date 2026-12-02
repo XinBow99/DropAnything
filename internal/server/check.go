@@ -26,6 +26,15 @@ type checkFile struct {
 	LastModified int64  `json:"lastModified"`
 }
 
+// CheckedFile is one file a phone asked about in /api/check.
+type CheckedFile struct {
+	Hash   string
+	Name   string
+	Size   int64
+	MIME   string
+	Needed bool // false: the computer already has it, the phone skips it
+}
+
 type checkResponse struct {
 	// Needed lists the hashes the phone should upload; the rest are skipped.
 	Needed []string `json:"needed"`
@@ -50,6 +59,7 @@ func (s *server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	needed := make([]string, 0, len(files))
+	checked := make([]CheckedFile, 0, len(files))
 	seen := make(map[string]bool, len(files))
 	for _, f := range files {
 		if !hashutil.Valid(f.Hash) {
@@ -69,9 +79,13 @@ func (s *server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		if !have {
 			needed = append(needed, f.Hash)
 		}
+		checked = append(checked, CheckedFile{Hash: f.Hash, Name: f.Name, Size: f.Size, MIME: f.MIME, Needed: !have})
 	}
 	if sess, ok := auth.FromContext(r.Context()); ok {
 		s.progress.Skipped(sess.ID, len(seen)-len(needed))
+		if s.onCheck != nil {
+			s.onCheck(sess, checked)
+		}
 	}
 	writeJSON(w, http.StatusOK, checkResponse{Needed: needed})
 }

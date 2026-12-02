@@ -27,6 +27,9 @@ type Config struct {
 	Files http.Handler
 	// Index answers /api/check. If nil, the endpoint is not served.
 	Index HashIndex
+	// OnCheck, if set, is told which files a phone is about to send (Needed)
+	// or skip, after each /api/check.
+	OnCheck func(auth.Session, []CheckedFile)
 	// Progress holds per-session counters for /api/status. /api/check adds
 	// the files it reports as already present. Defaults to a fresh Tracker.
 	Progress *progress.Tracker
@@ -39,6 +42,7 @@ type server struct {
 	files     http.Handler
 	index     HashIndex
 	progress  *progress.Tracker
+	onCheck   func(auth.Session, []CheckedFile)
 }
 
 // New returns the root handler.
@@ -54,6 +58,7 @@ func newServer(cfg Config) *server {
 		files:     cfg.Files,
 		index:     cfg.Index,
 		progress:  cfg.Progress,
+		onCheck:   cfg.OnCheck,
 	}
 	if s.progress == nil {
 		s.progress = &progress.Tracker{}
