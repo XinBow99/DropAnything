@@ -39,6 +39,7 @@ func run() error {
 	app := application.New(application.Options{
 		Name:        "DropAnything",
 		Description: "把手機的照片和檔案透過區網傳到電腦",
+		Icon:        appIcon, // window title bar and taskbar
 		Services:    []application.Service{application.NewService(svc)},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(desktop.Dist())},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},

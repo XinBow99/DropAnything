@@ -14,7 +14,7 @@
 .EXAMPLE
   .\scripts\build-desktop.ps1
   .\scripts\build-desktop.ps1 -Dev
-  .\scripts\build-desktop.ps1 -Version v0.2.0
+  .\scripts\build-desktop.ps1 -Version 0.2.0
 #>
 param(
   [switch]$Dev,
@@ -36,6 +36,16 @@ try {
       } finally { Pop-Location }
     }
   }
+
+  # Windows resources: the icon File Explorer shows for the exe and the
+  # details in its Properties. Windows wants a numeric version.
+  $fileVersion = if ($Version -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.0.0" }
+  Write-Host "Embedding icon and version info ($fileVersion)..."
+  go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --out cmd/dropanything/rsrc `
+    --icon cmd/dropanything/appicon.png --manifest none `
+    --product-name DropAnything --file-description DropAnything --original-filename DropAnything.exe `
+    --product-version $fileVersion --file-version $fileVersion
+  if ($LASTEXITCODE) { throw "go-winres failed" }
 
   $ldflags = "-X main.version=$Version"
   $goArgs = @("build", "-trimpath", "-o", "bin/DropAnything.exe")
