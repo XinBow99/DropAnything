@@ -16,7 +16,7 @@ func TestLoadMissingFileGivesDefaults(t *testing.T) {
 	if cfg != Defaults() {
 		t.Fatalf("got %+v, want defaults", cfg)
 	}
-	if cfg.Port != 8765 || !cfg.CloseToTray || cfg.Organize != OrganizeByDate || !strings.HasSuffix(cfg.OutputDir, filepath.Join("Documents", "DropAnything")) {
+	if cfg.Port != 8765 || cfg.CloseToTray || cfg.Theme != ThemeSystem || cfg.Organize != OrganizeByDate || !strings.HasSuffix(cfg.OutputDir, filepath.Join("Documents", "DropAnything")) {
 		t.Errorf("unexpected defaults %+v", cfg)
 	}
 }
@@ -24,7 +24,7 @@ func TestLoadMissingFileGivesDefaults(t *testing.T) {
 func TestSaveAndLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cfg", "settings.json")
 	s := NewStore(path)
-	want := Settings{OutputDir: filepath.Join(t.TempDir(), "out"), Port: 9000, Interface: "Wi-Fi", Organize: OrganizeFlat, CloseToTray: false, FirewallGuideSeen: true}
+	want := Settings{OutputDir: filepath.Join(t.TempDir(), "out"), Port: 9000, Interface: "Wi-Fi", Organize: OrganizeFlat, CloseToTray: true, Theme: ThemeDark, FirewallGuideSeen: true}
 	if err := s.Save(want); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +80,7 @@ func TestValidate(t *testing.T) {
 		"low port":     func(s *Settings) { s.Port = 80 },
 		"high port":    func(s *Settings) { s.Port = 70000 },
 		"bad organize": func(s *Settings) { s.Organize = "random" },
+		"bad theme":    func(s *Settings) { s.Theme = "blue" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := ok
@@ -103,5 +104,25 @@ func TestSmartModeIsAcceptedButNotDefault(t *testing.T) {
 	}
 	if Defaults().Organize == OrganizeSmart {
 		t.Fatal("smart mode must not be the default before it exists")
+	}
+}
+
+func TestThemes(t *testing.T) {
+	for _, theme := range []string{ThemeSystem, ThemeLight, ThemeDark} {
+		s := Defaults()
+		s.OutputDir = filepath.Join(t.TempDir(), "out")
+		s.Theme = theme
+		if err := s.Validate(); err != nil {
+			t.Errorf("theme %q rejected: %v", theme, err)
+		}
+	}
+	// A settings file from before themes existed follows the system.
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"port": 9001, "closeToTray": true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewStore(path).Load()
+	if err != nil || got.Theme != ThemeSystem || !got.CloseToTray {
+		t.Fatalf("old file = %+v, %v; want theme system and its own closeToTray kept", got, err)
 	}
 }

@@ -1,7 +1,7 @@
 // Command dropanything is the DropAnything desktop app: a window (Wails v3,
 // Svelte UI in desktop/) plus a tray icon around internal/core, which runs the
-// server the phones upload to. Closing the window can keep the server running
-// in the tray.
+// server the phones upload to. Closing the window quits, or (a setting) keeps
+// the server running in the tray.
 package main
 
 import (
@@ -34,6 +34,11 @@ func run() error {
 		return err
 	}
 
+	// The engine loads the settings when it starts; the window is created
+	// before that, so read the theme here for its title bar. A broken file
+	// gives the defaults, and the engine reports the problem.
+	initial, _ := settings.NewStore(settingsPath).Load()
+
 	svc := &DesktopService{settingsPath: settingsPath}
 	var show func()
 	app := application.New(application.Options{
@@ -61,6 +66,7 @@ func run() error {
 		MinWidth:  760,
 		MinHeight: 560,
 		URL:       "/",
+		Windows:   application.WindowsWindow{Theme: windowsTheme(initial.Theme)},
 	})
 	show = func() {
 		window.Show()
@@ -69,7 +75,7 @@ func run() error {
 	}
 	svc.engine, svc.app, svc.window = engine, app, window
 
-	// Requirement: closing the window keeps the server running in the tray.
+	// Closing the window quits, unless the user chose to keep running in the tray.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if engine.Settings().CloseToTray {
 			window.Hide()
@@ -93,6 +99,12 @@ func run() error {
 		if err := engine.Start(context.Background()); err != nil {
 			app.Logger.Error("start engine", "err", err)
 		}
+	})
+	// When the OS switches light/dark, Wails re-themes a window created with
+	// the system theme. Queue ours behind it so a pinned light or dark theme
+	// (or one changed since the window opened) wins.
+	app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) {
+		application.InvokeAsync(func() { applyTitleBarTheme(window, engine.Settings().Theme) })
 	})
 
 	return app.Run()

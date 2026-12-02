@@ -1,5 +1,5 @@
 <!--
-  設定: output folder, network and port, close-to-tray. Most controls save as
+  設定: output folder, network and port, appearance, close-to-tray. Most controls save as
   soon as they change; the port needs an explicit 套用 because half-typed
   numbers are not valid ports.
 -->
@@ -9,6 +9,7 @@
   import { api, type AppInfo, type Settings } from '../lib/api';
   import { formatBytes, kindLabel } from '../lib/format';
   import { act, app, refreshInterfaces } from '../lib/store.svelte';
+  import { applyTheme, systemIsDark, type Theme } from '../lib/theme';
 
   let settings = $state<Settings | null>(null);
   let info = $state<AppInfo | null>(null);
@@ -24,14 +25,40 @@
   async function load(): Promise<void> {
     const [s, i] = await Promise.all([api.getSettings(), api.getAppInfo()]);
     settings = s;
+    theme = s.theme;
     info = i;
     portText = String(s.port);
   }
 
+  // What 跟隨系統 resolves to right now, kept current while the screen is open.
+  let systemDark = $state(systemIsDark());
+  // The selected theme; bound to the radios so a failed save can move the
+  // selection back (settings.theme itself never changed).
+  let theme = $state<Theme>('system');
+
+  const themes: { value: Theme; label: string; swatch: string }[] = [
+    { value: 'system', label: '跟隨系統', swatch: '' },
+    { value: 'light', label: '淺色', swatch: 'light' },
+    { value: 'dark', label: '深色', swatch: 'dark' },
+  ];
+
   onMount(() => {
     void act(load);
     void refreshInterfaces();
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => (systemDark = media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
   });
+
+  /** Switches right away, then saves; on failure goes back to the saved theme. */
+  async function setTheme(next: Theme): Promise<void> {
+    applyTheme(next);
+    if (!(await save({ theme: next })) && settings) {
+      theme = settings.theme;
+      applyTheme(theme);
+    }
+  }
 
   /** Re-reads what is saved without clearing an error the user should see. */
   async function reload(): Promise<void> {
@@ -198,12 +225,48 @@
       </div>
     </section>
 
+    <section aria-labelledby="look-title">
+      <h2 id="look-title" class="mb-2.5 text-[15px] font-semibold">外觀</h2>
+      <fieldset class="rounded-xl border border-line p-4">
+        <legend class="sr-only">主題</legend>
+        <div class="grid grid-cols-3 gap-3">
+          {#each themes as t (t.value)}
+            <!-- relative: keeps the sr-only (absolute) radio inside the card; otherwise it sits far down the page, the page scrolls, and focusing it shifts the whole window. -->
+            <label class="relative flex cursor-pointer flex-col gap-2.5 rounded-lg border border-line p-2.5 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
+              <!-- Preview: each half pins its scheme (scheme-* classes, see app.css), so the tokens show that theme. -->
+              <span class="flex h-14 overflow-hidden rounded-md border border-line" aria-hidden="true">
+                {#each t.swatch ? [t.swatch] : ['light', 'dark'] as scheme (scheme)}
+                  <span class="flex flex-1 flex-col gap-1.5 bg-canvas p-2 {scheme === 'dark' ? 'scheme-dark' : 'scheme-light'}">
+                    <span class="h-1.5 w-3/4 rounded-full bg-ink/80"></span>
+                    <span class="h-1.5 w-1/2 rounded-full bg-muted/60"></span>
+                    <span class="mt-auto h-2 w-1/3 rounded-full bg-accent"></span>
+                  </span>
+                {/each}
+              </span>
+              <span class="flex items-center gap-2">
+                <input type="radio" name="theme" value={t.value} class="sr-only" bind:group={theme}
+                  onchange={() => setTheme(t.value)} />
+                <span class="text-sm font-medium">{t.label}</span>
+                {#if t.value === 'system'}
+                  <span class="text-[13px] text-muted">目前{systemDark ? '深色' : '淺色'}</span>
+                {/if}
+              </span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+    </section>
+
     <section aria-labelledby="window-title">
       <h2 id="window-title" class="mb-2.5 text-[15px] font-semibold">視窗</h2>
       <label class="flex cursor-pointer items-center gap-4 rounded-xl border border-line p-4">
         <span class="flex-1">
           <span class="block text-sm font-semibold">關閉視窗時縮到系統匣</span>
-          <span class="mt-1 block text-[13px] text-muted">伺服器繼續運作，手機還是可以傳檔案。要完全結束，請在系統匣圖示上按右鍵選「結束」。</span>
+          <span class="mt-1 block text-[13px] text-muted">
+            {settings.closeToTray
+              ? '關閉視窗後伺服器繼續運作，手機還是可以傳檔案。要完全結束，請在系統匣圖示上按右鍵選「結束」。'
+              : '目前關閉視窗會直接結束程式，手機就無法再傳檔案。'}
+          </span>
         </span>
         <input
           type="checkbox"

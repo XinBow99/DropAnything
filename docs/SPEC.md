@@ -109,3 +109,5 @@ type Handler interface {
 - 整理方式在設定頁即時切換，只影響之後收到的檔案。
 - 「智慧分類」先保留：設定值 `smart` 已定義、設定頁顯示但不能選（標示「之後推出」），目前行為等同依拍攝日期整理。實際分類規則待定，之後以新的 organizer handler 加在依日期 handler 前面。
 - 發版（2026-12-02）：每次合併到 main，CI 全過後自動發 release，tag 格式 x.y.z（不加 v）。版本號依 Conventional Commits 計算（feat → y、fix 與其他 → z、`!` 或 BREAKING CHANGE → x），起始 0.2.0；0.x 版本標為 pre-release。Release 附 Windows（amd64、arm64）、macOS（Apple Silicon .app）、Linux（amd64）桌面程式與 SHA256SUMS.txt。
+- 關閉視窗（2026-12-02 調整）：預設直接結束程式；「關閉視窗時縮到系統匣」改為設定頁的選項，預設關閉。已經存過這個設定的使用者維持原本的選擇。
+- 外觀：設定頁提供「跟隨系統／淺色／深色」三選一，預設跟隨系統。選擇存在 settings.json（Windows 標題列也跟著切換），並同步到 localStorage，讓下次開啟時在畫面繪製前就套用，不會閃一下錯的主題。
