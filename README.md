@@ -63,12 +63,12 @@ git clone https://github.com/XinBow99/DropAnything.git
 cd DropAnything
 
 # release build: no console window, no developer tools
-.scriptsuild-desktop.ps1
+./scripts/build-desktop.ps1
 
 # development build: console window with logs, right-click "Inspect"
-.scriptsuild-desktop.ps1 -Dev
+./scripts/build-desktop.ps1 -Dev
 
-.inDropAnything.exe
+./bin/DropAnything.exe
 ```
 
 The script builds `mobile/` and `desktop/` with npm, then the Go app with both embedded. On macOS/Linux, run the same steps by hand: `npm run build` in both folders, then `go build -tags production -o bin/DropAnything ./cmd/dropanything`.
@@ -160,12 +160,12 @@ git clone https://github.com/XinBow99/DropAnything.git
 cd DropAnything
 
 # 正式版：沒有終端機視窗，也沒有開發者工具
-.scriptsuild-desktop.ps1
+./scripts/build-desktop.ps1
 
 # 開發版：保留終端機視窗（顯示 log）和右鍵「檢查」
-.scriptsuild-desktop.ps1 -Dev
+./scripts/build-desktop.ps1 -Dev
 
-.inDropAnything.exe
+./bin/DropAnything.exe
 ```
 
 腳本會先用 npm 建置 `mobile/` 和 `desktop/`，再把兩者包進 Go 程式。macOS／Linux 請手動執行同樣的步驟：兩個資料夾各跑 `npm run build`，再執行 `go build -tags production -o bin/DropAnything ./cmd/dropanything`。
