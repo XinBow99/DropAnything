@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockTime, countdown, fileKind, formatBytes, formatEta, formatSpeed, kindLabel, percent } from './format';
+import { clockTime, countdown, dayKey, dayLabel, fileKind, formatBytes, formatEta, formatSpeed, kindLabel, percent, splitName } from './format';
 
 describe('formatBytes', () => {
   it.each([
@@ -72,5 +72,40 @@ describe('percent', () => {
     expect(percent(999, 1000)).toBe(99);
     expect(percent(1000, 1000)).toBe(100);
     expect(percent(5, 0)).toBe(100);
+  });
+});
+
+describe('fileKind with MIME', () => {
+  it('prefers the MIME type over the extension', () => {
+    expect(fileKind('photo.bin', 'image/heic')).toBe('image');
+    expect(fileKind('clip', 'video/quicktime')).toBe('video');
+    expect(fileKind('IMG_1.HEIC', 'application/octet-stream')).toBe('image');
+  });
+});
+
+describe('dayLabel / dayKey', () => {
+  const now = new Date(2026, 11, 2, 15, 0);
+  it('names today and yesterday, else the date', () => {
+    expect(dayLabel(new Date(2026, 11, 2, 0, 5), now)).toBe('今天 · 12 月 2 日');
+    expect(dayLabel(new Date(2026, 11, 1, 23, 59), now)).toBe('昨天 · 12 月 1 日');
+    expect(dayLabel(new Date(2026, 10, 28, 9, 0), now)).toBe('11 月 28 日');
+    expect(dayLabel(new Date(2025, 11, 31, 9, 0), now)).toBe('2025 年 12 月 31 日');
+  });
+  it('handles yesterday across a month boundary', () => {
+    expect(dayLabel(new Date(2026, 10, 30, 20, 0), new Date(2026, 11, 1, 8, 0))).toBe('昨天 · 11 月 30 日');
+  });
+  it('keys by local day', () => {
+    expect(dayKey(new Date(2026, 0, 5, 23, 0))).toBe('2026-01-05');
+  });
+});
+
+describe('splitName', () => {
+  it.each([
+    ['IMG_0001.HEIC', 'IMG_0001', '.HEIC'],
+    ['archive.tar.gz', 'archive.tar', '.gz'],
+    ['README', 'README', ''],
+    ['.profile', '.profile', ''],
+  ])('%s', (name, base, ext) => {
+    expect(splitName(name)).toEqual({ base, ext });
   });
 });

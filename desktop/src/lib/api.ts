@@ -50,6 +50,16 @@ export interface Transfers {
   files: FileRow[];
 }
 
+/** One stored file, from the output folder's index (internal/dedup.Record). */
+export interface HistoryItem {
+  hash: string;
+  size: number;
+  name: string;
+  mime?: string;
+  path: string;
+  storedAt: string;
+}
+
 export interface Status {
   running: boolean;
   serverError: string;
@@ -108,6 +118,7 @@ export const api = {
   getQRCode: () => call<QRCode>('GetQRCode'),
   refreshQRCode: () => call<void>('RefreshQRCode'),
   getTransfers: () => call<Transfers>('GetTransfers'),
+  getHistory: () => call<HistoryItem[]>('GetHistory'),
   listInterfaces: () => call<NetInterface[]>('ListInterfaces'),
   setInterface: (name: string) => call<void>('SetInterface', name),
   getSettings: () => call<Settings>('GetSettings'),

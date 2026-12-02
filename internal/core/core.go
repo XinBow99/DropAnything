@@ -258,6 +258,16 @@ func (e *Engine) QRCode() (QRCode, error) {
 	return QRCode{URL: url, Image: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), ExpiresAt: exp}, nil
 }
 
+// History lists the files stored in the current output folder, newest first.
+// Another folder's files show again when the user switches back to it.
+func (e *Engine) History() ([]dedup.Record, error) {
+	o := e.out.Load()
+	if o == nil {
+		return nil, errors.New("輸出資料夾無法使用，請先選擇資料夾")
+	}
+	return o.index.List(), nil
+}
+
 // RefreshQR replaces the one-time token now.
 func (e *Engine) RefreshQR() { e.auth.Rotate() }
 

@@ -142,3 +142,29 @@ func TestConcurrentAdd(t *testing.T) {
 func jsonString(s string) string {
 	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
 }
+
+func TestListNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, filepath.Join(dir, "index.jsonl"))
+	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for i, name := range []string{"old.jpg", "new.jpg", "mid.jpg"} {
+		at := base.Add(map[string]time.Duration{"old.jpg": 0, "mid.jpg": time.Hour, "new.jpg": 2 * time.Hour}[name])
+		if err := s.Add(Record{Hash: hashOf(byte('a' + i)), Name: name, Path: filepath.Join(dir, name), StoredAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The same content stored again replaces its entry instead of adding one.
+	if err := s.Add(Record{Hash: hashOf('a'), Name: "old.jpg", Path: filepath.Join(dir, "old again.jpg"), StoredAt: base.Add(3 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := s.List()
+	var names []string
+	for _, r := range got {
+		names = append(names, filepath.Base(r.Path))
+	}
+	want := []string{"old again.jpg", "new.jpg", "mid.jpg"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("List = %v, want %v", names, want)
+	}
+}

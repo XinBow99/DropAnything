@@ -62,8 +62,10 @@ export function formatEta(remainingBytes: number, bytesPerSecond: number): strin
 const IMAGE_EXT = new Set(['heic', 'heif', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'dng', 'avif', 'tif', 'tiff', 'bmp']);
 const VIDEO_EXT = new Set(['mov', 'mp4', 'm4v', '3gp', 'hevc', 'avi', 'mkv', 'webm']);
 
-/** Icon category from the file name. */
-export function fileKind(name: string): 'image' | 'video' | 'file' {
+/** Icon category from the MIME type when known, else the file name. */
+export function fileKind(name: string, mime = ''): 'image' | 'video' | 'file' {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
   const dot = name.lastIndexOf('.');
   const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
   if (IMAGE_EXT.has(ext)) return 'image';
@@ -75,4 +77,29 @@ export function fileKind(name: string): 'image' | 'video' | 'file' {
 export function percent(done: number, total: number): number {
   if (total <= 0) return 100;
   return Math.min(100, Math.floor((done / total) * 100));
+}
+
+/** Local calendar day, "2026-12-02", for grouping. */
+export function dayKey(at: string | Date): string {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** "今天 · 12 月 2 日", "昨天 · 12 月 1 日", "11 月 28 日", or with the year when it differs. */
+export function dayLabel(at: string | Date, now: Date = new Date()): string {
+  const d = new Date(at);
+  const date = d.getFullYear() === now.getFullYear()
+    ? `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+    : `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (dayKey(d) === dayKey(now)) return `今天 · ${date}`;
+  if (dayKey(d) === dayKey(yesterday)) return `昨天 · ${date}`;
+  return date;
+}
+
+/** "IMG_0001.HEIC" → { base: "IMG_0001", ext: ".HEIC" }; dotfiles have no extension. */
+export function splitName(name: string): { base: string; ext: string } {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return { base: name, ext: '' };
+  return { base: name.slice(0, dot), ext: name.slice(dot) };
 }

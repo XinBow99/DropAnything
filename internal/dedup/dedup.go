@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -125,6 +126,24 @@ func (s *JSONL) Add(r Record) error {
 	}
 	s.records[r.Hash] = r
 	return nil
+}
+
+// List returns every stored file, newest first. A file re-uploaded after it
+// was deleted appears once, with its latest record.
+func (s *JSONL) List() []Record {
+	s.mu.Lock()
+	list := make([]Record, 0, len(s.records))
+	for _, r := range s.records {
+		list = append(list, r)
+	}
+	s.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool {
+		if !list[i].StoredAt.Equal(list[j].StoredAt) {
+			return list[i].StoredAt.After(list[j].StoredAt)
+		}
+		return list[i].Path < list[j].Path
+	})
+	return list
 }
 
 // Len returns the number of known hashes.

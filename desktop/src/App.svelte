@@ -3,6 +3,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import { app, start } from './lib/store.svelte';
   import Connect from './screens/Connect.svelte';
+  import History from './screens/History.svelte';
   import Placeholder from './screens/Placeholder.svelte';
   import Transfers from './screens/Transfers.svelte';
 
@@ -19,7 +20,7 @@
     {:else if app.screen === 'transfers'}
       <Transfers />
     {:else if app.screen === 'history'}
-      <Placeholder title="紀錄" note="收過的檔案列表在下一步實作。" />
+      <History />
     {:else}
       <Placeholder title="設定" note="設定頁在下一步實作。現在可以在「連線手機」變更輸出資料夾和網路。" />
     {/if}

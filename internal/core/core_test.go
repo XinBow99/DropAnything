@@ -290,3 +290,27 @@ func TestRefreshQR(t *testing.T) {
 		t.Fatal("RefreshQR kept the same token")
 	}
 }
+
+func TestHistory(t *testing.T) {
+	out := t.TempDir()
+	h := start(t, out)
+	if list, err := h.e.History(); err != nil || len(list) != 0 {
+		t.Fatalf("empty history = %v, %v", list, err)
+	}
+	cookie := h.signIn()
+	h.upload(cookie, "IMG_0001.HEIC", "first")
+	h.upload(cookie, "IMG_0002.HEIC", "second")
+	list, err := h.e.History()
+	if err != nil || len(list) != 2 {
+		t.Fatalf("history = %+v, %v", list, err)
+	}
+	if list[0].Name != "IMG_0002.HEIC" || list[0].Path != filepath.Join(out, "IMG_0002.HEIC") {
+		t.Errorf("newest first: %+v", list[0])
+	}
+
+	// No usable folder: a clear error instead of an empty list.
+	missing := start(t, filepath.Join(t.TempDir(), "gone"))
+	if _, err := missing.e.History(); err == nil {
+		t.Fatal("History with no output folder should fail")
+	}
+}

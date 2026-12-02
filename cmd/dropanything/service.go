@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/XinBow99/DropAnything/internal/core"
+	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/settings"
 )
 
@@ -29,6 +31,9 @@ func (s *DesktopService) RefreshQRCode() { s.engine.RefreshQR() }
 
 // GetTransfers returns every phone and file of this run, for the 傳送 screen.
 func (s *DesktopService) GetTransfers() core.Transfers { return s.engine.Transfers() }
+
+// GetHistory lists the files stored in the current output folder, newest first.
+func (s *DesktopService) GetHistory() ([]dedup.Record, error) { return s.engine.History() }
 
 // ListInterfaces lists the network interfaces the QR code can use.
 func (s *DesktopService) ListInterfaces() []core.Interface { return s.engine.Interfaces() }
@@ -76,6 +81,9 @@ func (s *DesktopService) OpenOutputDir() error {
 
 // RevealFile shows one received file in the system file manager.
 func (s *DesktopService) RevealFile(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return errors.New("找不到這個檔案，可能已經被移動或刪除")
+	}
 	return s.app.Env.OpenFileManager(path, true)
 }
 

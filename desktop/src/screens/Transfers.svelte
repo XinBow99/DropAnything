@@ -3,6 +3,7 @@
   their files below. Clicking a card narrows the list to that phone.
 -->
 <script lang="ts">
+  import FileName from '../components/FileName.svelte';
   import Icon from '../components/Icon.svelte';
   import { api, type Device, type FileRow, type FileState } from '../lib/api';
   import { clockTime, fileKind, formatBytes, formatEta, formatSpeed, percent } from '../lib/format';
@@ -191,7 +192,7 @@
             <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 [content-visibility:auto] [contain-intrinsic-size:auto_none_auto_56px]">
               <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-surface text-muted"><Icon name={fileKind(f.name)} size={16} /></span>
               <span class="flex min-w-0 flex-[1_1_220px] flex-col">
-                <span class="truncate text-sm font-medium">{f.name}</span>
+                <FileName name={f.name} class="text-sm font-medium" />
                 <span class="text-xs text-muted tabular-nums">{fileMeta(f)}</span>
               </span>
               <span class="flex min-w-0 flex-[1_1_240px] flex-col gap-1.5">
