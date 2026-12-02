@@ -8,7 +8,8 @@ name: CI
 
 on:
   push:
-    branches: [main, "phase*"]
+    # main is covered by release.yml, which runs this workflow before releasing.
+    branches: ["phase*"]
   pull_request:
   workflow_dispatch:
   workflow_call:
