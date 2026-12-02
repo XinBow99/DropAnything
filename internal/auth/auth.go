@@ -26,7 +26,8 @@ var ErrInvalidToken = errors.New("auth: invalid or expired token")
 // Session is one authorised phone.
 type Session struct {
 	ID        string
-	Device    string
+	Device    string // short label from the User-Agent, e.g. "iPhone"
+	Addr      string // the phone's IP address, to tell two iPhones apart
 	CreatedAt time.Time
 }
 
@@ -85,8 +86,9 @@ func (m *Manager) Token() (string, time.Time) {
 }
 
 // Redeem exchanges a valid token for a new session and immediately replaces
-// the token, so the same QR code cannot be used twice.
-func (m *Manager) Redeem(token, device string) (Session, error) {
+// the token, so the same QR code cannot be used twice. device and addr only
+// describe the phone for the UI.
+func (m *Manager) Redeem(token, device, addr string) (Session, error) {
 	m.mu.Lock()
 	expiredRotation := m.rotateIfExpiredLocked()
 	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(m.token)) != 1 {
@@ -98,7 +100,7 @@ func (m *Manager) Redeem(token, device string) (Session, error) {
 		return Session{}, ErrInvalidToken
 	}
 
-	s := Session{ID: randomString(32), Device: device, CreatedAt: m.now()}
+	s := Session{ID: randomString(32), Device: device, Addr: addr, CreatedAt: m.now()}
 	m.sessions[s.ID] = s
 	m.rotateLocked()
 	tok, exp := m.token, m.expires

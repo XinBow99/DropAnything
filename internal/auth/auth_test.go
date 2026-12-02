@@ -51,18 +51,18 @@ func TestRedeemIsOneTime(t *testing.T) {
 	m, _, rot := newTestManager()
 	tok, _ := m.Token()
 
-	s, err := m.Redeem(tok, "iPhone")
+	s, err := m.Redeem(tok, "iPhone", "192.168.1.42")
 	if err != nil {
 		t.Fatalf("first redeem: %v", err)
 	}
-	if s.ID == "" || s.Device != "iPhone" {
+	if s.ID == "" || s.Device != "iPhone" || s.Addr != "192.168.1.42" {
 		t.Fatalf("bad session %+v", s)
 	}
 	if got, ok := m.Session(s.ID); !ok || got != s {
 		t.Fatalf("session not stored: %+v %v", got, ok)
 	}
 
-	if _, err := m.Redeem(tok, "Android"); err != ErrInvalidToken {
+	if _, err := m.Redeem(tok, "Android", "192.168.1.42"); err != ErrInvalidToken {
 		t.Fatalf("second redeem err = %v, want ErrInvalidToken", err)
 	}
 	newTok, _ := m.Token()
@@ -87,7 +87,7 @@ func TestTokenExpires(t *testing.T) {
 	}
 
 	clock.Advance(time.Second)
-	if _, err := m.Redeem(tok, "iPhone"); err != ErrInvalidToken {
+	if _, err := m.Redeem(tok, "iPhone", "192.168.1.42"); err != ErrInvalidToken {
 		t.Fatalf("expired token redeemed: err = %v", err)
 	}
 	if rot.count() != 1 {
@@ -97,7 +97,7 @@ func TestTokenExpires(t *testing.T) {
 	if fresh == tok {
 		t.Fatal("token not replaced after expiry")
 	}
-	if _, err := m.Redeem(fresh, "iPhone"); err != nil {
+	if _, err := m.Redeem(fresh, "iPhone", "192.168.1.42"); err != nil {
 		t.Fatalf("fresh token rejected: %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestTokenExpires(t *testing.T) {
 func TestRedeemRejectsWrongAndEmpty(t *testing.T) {
 	m, _, rot := newTestManager()
 	for _, bad := range []string{"", "nope", "AAAAAAAAAAAAAAAAAAAAAA"} {
-		if _, err := m.Redeem(bad, "x"); err != ErrInvalidToken {
+		if _, err := m.Redeem(bad, "x", "192.168.1.42"); err != ErrInvalidToken {
 			t.Errorf("Redeem(%q) err = %v, want ErrInvalidToken", bad, err)
 		}
 	}
@@ -132,7 +132,7 @@ func TestOnRotateMayCallBack(t *testing.T) {
 		done <- tok
 	}})
 	tok, _ := m.Token()
-	if _, err := m.Redeem(tok, "x"); err != nil {
+	if _, err := m.Redeem(tok, "x", "192.168.1.42"); err != nil {
 		t.Fatal(err)
 	}
 	select {

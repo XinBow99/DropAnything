@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
 
@@ -45,7 +46,7 @@ func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	sess, err := s.auth.Redeem(req.Token, deviceLabel(r.UserAgent()))
+	sess, err := s.auth.Redeem(req.Token, deviceLabel(r.UserAgent()), clientIP(r))
 	if errors.Is(err, auth.ErrInvalidToken) {
 		writeError(w, http.StatusUnauthorized, "invalid_token")
 		return
@@ -107,6 +108,15 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// clientIP returns the IP part of the request's remote address.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // deviceLabel turns a User-Agent into a short name for logs and the desktop UI.
