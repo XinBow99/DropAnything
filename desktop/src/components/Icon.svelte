@@ -6,7 +6,8 @@
   export type IconName =
     | 'logo' | 'qr' | 'transfer' | 'history' | 'settings' | 'wifi' | 'phone' | 'usb' | 'monitor'
     | 'folder' | 'copy' | 'refresh' | 'check' | 'alert' | 'external'
-    | 'image' | 'video' | 'file' | 'check-circle' | 'minus-circle';
+    | 'image' | 'video' | 'file' | 'check-circle' | 'minus-circle'
+    | 'tag' | 'contrast' | 'chevron' | 'back';
 </script>
 
 <script lang="ts">
@@ -63,6 +64,14 @@
     <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.5 2.5L16 9.5" />
   {:else if name === 'minus-circle'}
     <circle cx="12" cy="12" r="9" /><path d="M8 12h8" />
+  {:else if name === 'tag'}
+    <path d="M3 5a2 2 0 0 1 2-2h6.5L21 12.5a1.5 1.5 0 0 1 0 2.1L14.6 21a1.5 1.5 0 0 1-2.1 0L3 11.5z" /><path d="M8 8h.01" />
+  {:else if name === 'contrast'}
+    <circle cx="12" cy="12" r="9" /><path d="M12 3v18" /><path d="M12 8h7.5" /><path d="M12 12h9" /><path d="M12 16h7.5" />
+  {:else if name === 'chevron'}
+    <path d="m9 5 7 7-7 7" />
+  {:else if name === 'back'}
+    <path d="m15 5-7 7 7 7" />
   {:else if name === 'external'}
     <path d="M14 4h6v6" /><path d="M20 4 11 13" /><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
   {/if}
