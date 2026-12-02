@@ -35,6 +35,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/progress"
 	"github.com/XinBow99/DropAnything/internal/server"
 	"github.com/XinBow99/DropAnything/internal/settings"
+	"github.com/XinBow99/DropAnything/internal/smart"
 	"github.com/XinBow99/DropAnything/internal/upload"
 )
 
@@ -48,6 +49,7 @@ const (
 	EventFileDone        = "file:done"        // FileEvent
 	EventFileSkipped     = "file:skipped"     // FileEvent
 	EventFileFailed      = "file:failed"      // FileEvent
+	EventSmart           = "smart:changed"    // SmartStatus
 )
 
 // Emit delivers an event to the UI. It must not block for long.
@@ -59,6 +61,9 @@ type Options struct {
 	ListenAddr string
 	// Mobile is the phone web app to serve. Required.
 	Mobile fs.FS
+	// SmartDir holds the user's labels, ModelDir the downloaded model.
+	SmartDir string
+	ModelDir string
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -119,6 +124,8 @@ type Engine struct {
 
 	auth    *auth.Manager
 	tracker progress.Tracker
+	labels  *smart.Labels
+	model   *smart.Model
 	handler http.Handler
 	out     atomic.Pointer[output]
 
@@ -148,6 +155,12 @@ func New(store *settings.Store, emit Emit, opts Options) *Engine {
 		opts.Logger = slog.Default()
 	}
 	e := &Engine{store: store, emit: emit, opts: opts, log: opts.Logger, devices: map[string]*deviceState{}, finished: map[string]bool{}}
+	labels, err := smart.OpenLabels(opts.SmartDir)
+	if err != nil {
+		e.log.Warn("smart labels", "err", err)
+	}
+	e.labels = labels
+	e.model = smart.NewModel(opts.ModelDir, smart.EmbeddingGemma, e.emitSmart, e.log)
 	e.auth = auth.New(auth.Options{OnRotate: func(string, time.Time) { e.emitQR() }})
 	e.handler = server.New(server.Config{
 		Mobile:    opts.Mobile,
@@ -209,6 +222,7 @@ func (e *Engine) Stop() {
 			e.log.Warn("server shutdown", "err", err)
 		}
 	}
+	e.model.Cancel()
 	if old := e.out.Swap(nil); old != nil {
 		old.index.Close()
 	}
@@ -344,6 +358,9 @@ func (e *Engine) SaveSettings(next settings.Settings) error {
 		e.chooseInterface(next.Interface)
 	}
 	e.emitStatus()
+	if next.Organize != prev.Organize || next.OutputDir != prev.OutputDir {
+		e.emitSmart()
+	}
 	if next.Interface != prev.Interface || next.Port != prev.Port {
 		e.emitQR()
 	}
@@ -388,6 +405,7 @@ func (e *Engine) newOutput(dir string) (*output, error) {
 		OutDir:     dir,
 		Store:      index,
 		Placer:     placer,
+		Annotate:   e.annotate,
 		OnDone:     e.uploadDone,
 		OnFailed:   e.uploadFailed,
 		OnProgress: e.uploadProgress,

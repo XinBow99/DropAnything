@@ -5,10 +5,13 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import EnableSmart from '../components/EnableSmart.svelte';
   import Icon from '../components/Icon.svelte';
-  import { api, type AppInfo, type Settings } from '../lib/api';
+  import SmartSettings from '../components/SmartSettings.svelte';
+  import { api, type AppInfo, type Label, type Settings } from '../lib/api';
   import { formatBytes, kindLabel } from '../lib/format';
   import { act, app, refreshInterfaces } from '../lib/store.svelte';
+  import LabelEditor from './LabelEditor.svelte';
   import { applyTheme, systemIsDark, type Theme } from '../lib/theme';
 
   let settings = $state<Settings | null>(null);
@@ -26,6 +29,7 @@
     const [s, i] = await Promise.all([api.getSettings(), api.getAppInfo()]);
     settings = s;
     theme = s.theme;
+    organize = s.organize;
     info = i;
     portText = String(s.port);
   }
@@ -60,6 +64,30 @@
     }
   }
 
+  // The selected organize mode; like the theme, bound so it can move back.
+  let organize = $state<Settings['organize']>('date');
+  /** The download question is open. */
+  let asking = $state(false);
+  /** The label being edited; null = a new one, undefined = not editing. */
+  let editing = $state<Label | null | undefined>(undefined);
+
+  /** Saves the mode, but asks first when smart sorting has no model yet. */
+  async function setOrganize(next: Settings['organize']): Promise<void> {
+    const state = app.smart?.model.state;
+    if (next === 'smart' && state !== 'ready' && state !== 'downloading') asking = true;
+    else await save({ organize: next });
+  }
+
+  async function enableSmart(): Promise<void> {
+    asking = false;
+    if (await save({ organize: 'smart' })) await act(api.startModelDownload);
+  }
+
+  function declineSmart(): void {
+    asking = false;
+    if (settings) organize = settings.organize;
+  }
+
   /** Re-reads what is saved without clearing an error the user should see. */
   async function reload(): Promise<void> {
     try {
@@ -84,6 +112,15 @@
 
   /** Example layout for each organize mode, shown under the options. */
   function organizePreview(mode: Settings['organize']): string[] {
+    if (mode === 'smart') {
+      return [
+        '├─ Photos/我的水瓶/2026/12/IMG_4186.HEIC',
+        '├─ Photos/食物/2026/12/IMG_4190.HEIC',
+        '├─ Photos/2026/12/IMG_4191.HEIC（沒把握）',
+        '├─ Videos/2026/12/IMG_4187.MOV',
+        '└─ Files/文件/2026-12-02/租屋合約.pdf',
+      ];
+    }
     return mode !== 'flat'
       ? [
           '├─ Photos/2026/12/IMG_4186.HEIC',
@@ -103,6 +140,13 @@
   }
 </script>
 
+{#if asking}
+  <EnableSmart bytes={(app.smart?.model.total ?? 0) - (app.smart?.model.received ?? 0)} onaccept={enableSmart} ondecline={declineSmart} />
+{/if}
+
+{#if editing !== undefined}
+  <LabelEditor label={editing} onclose={() => (editing = undefined)} />
+{:else}
 <div class="mx-auto flex max-w-3xl flex-col gap-7">
   <h1 class="text-2xl font-semibold tracking-tight">設定</h1>
 
@@ -135,35 +179,37 @@
           <legend class="float-left mb-2.5 w-full text-sm font-semibold">整理方式</legend>
           <div class="clear-both flex flex-col gap-1">
             <label class="flex cursor-pointer items-start gap-2.5 py-1.5">
-              <input type="radio" name="organize" value="date" class="mt-0.5 size-4.5" checked={settings.organize === 'date'}
-                onchange={() => save({ organize: 'date' })} />
+              <input type="radio" name="organize" value="date" class="mt-0.5 size-4.5" bind:group={organize}
+                onchange={() => setOrganize('date')} />
               <span class="flex flex-col">
                 <span class="text-sm font-medium">依拍攝日期整理（建議）</span>
                 <span class="text-[13px] text-muted">照片和影片依拍攝的年、月分資料夾，其他檔案依收到的日期；Live Photo 的照片和影片放在一起。</span>
               </span>
             </label>
             <label class="flex cursor-pointer items-start gap-2.5 py-1.5">
-              <input type="radio" name="organize" value="flat" class="mt-0.5 size-4.5" checked={settings.organize === 'flat'}
-                onchange={() => save({ organize: 'flat' })} />
+              <input type="radio" name="organize" value="flat" class="mt-0.5 size-4.5" bind:group={organize}
+                onchange={() => setOrganize('flat')} />
               <span class="flex flex-col">
                 <span class="text-sm font-medium">全部放在同一個資料夾</span>
                 <span class="text-[13px] text-muted">不分類，檔名重複時自動加上 _1、_2。</span>
               </span>
             </label>
-            <label class="flex items-start gap-2.5 py-1.5 text-muted" aria-describedby="smart-soon">
-              <input type="radio" name="organize" value="smart" class="mt-0.5 size-4.5" disabled checked={settings.organize === 'smart'} />
+            <label class="flex items-start gap-2.5 py-1.5 {app.gpu === false && organize !== 'smart' ? 'text-muted' : 'cursor-pointer'}">
+              <input type="radio" name="organize" value="smart" class="mt-0.5 size-4.5" bind:group={organize}
+                disabled={app.gpu !== true && organize !== 'smart'} onchange={() => setOrganize('smart')} />
               <span class="flex flex-col">
-                <span class="flex items-center gap-2 text-sm font-medium">
-                  智慧分類
-                  <span id="smart-soon" class="rounded-full bg-surface px-2 py-0.5 text-xs font-medium">之後推出</span>
+                <span class="text-sm font-medium">智慧分類</span>
+                <span class="text-[13px] text-muted">
+                  {app.gpu === false
+                    ? '這台電腦無法使用 WebGPU，不能執行模型。更新顯示卡驅動程式後再試一次。'
+                    : '照片依內容分類，其他檔案依類型分類。全部在這台電腦上判斷。'}
                 </span>
-                <span class="text-[13px]">依照片和檔案的內容自動分類。</span>
               </span>
             </label>
           </div>
           <div class="mt-2.5 rounded-lg border border-line bg-sidebar px-3.5 py-3 font-mono text-[13px] leading-7" aria-label="資料夾結構範例">
             <div class="font-semibold">{settings.outputDir.split(/[\\/]/).pop() || 'DropAnything'}</div>
-            {#each organizePreview(settings.organize) as line (line)}
+            {#each organizePreview(organize) as line (line)}
               <div class="whitespace-pre text-ink/80">{line}</div>
             {/each}
           </div>
@@ -171,6 +217,10 @@
         </fieldset>
       </div>
     </section>
+
+    {#if settings.organize === 'smart'}
+      <SmartSettings onedit={(label) => (editing = label)} onremoved={reload} />
+    {/if}
 
     <section aria-labelledby="network-title">
       <h2 id="network-title" class="mb-2.5 text-[15px] font-semibold">網路</h2>
@@ -294,3 +344,4 @@
     <p class="py-10 text-center text-sm text-muted">讀取中…</p>
   {/if}
 </div>
+{/if}
