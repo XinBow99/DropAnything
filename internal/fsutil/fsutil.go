@@ -1,5 +1,5 @@
 // Package fsutil holds the small file-system helpers the rest of the app
-// relies on: checking that the output folder is usable, and (later) safe file
+// relies on: checking that the output folder is usable, safe file
 // names and collision-free moves into it.
 package fsutil
 

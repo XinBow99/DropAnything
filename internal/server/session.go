@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"mime"
@@ -17,14 +16,6 @@ const SessionCookie = "da_session"
 // sessionCookieMaxAge bounds how long a phone stays signed in without
 // rescanning. Server-side sessions still end when the app exits.
 const sessionCookieMaxAge = 24 * 60 * 60
-
-type sessionKey struct{}
-
-// SessionFrom returns the session that requireSession attached to ctx.
-func SessionFrom(ctx context.Context) (auth.Session, bool) {
-	s, ok := ctx.Value(sessionKey{}).(auth.Session)
-	return s, ok
-}
 
 type sessionRequest struct {
 	Token string `json:"token"`
@@ -88,7 +79,7 @@ func (s *server) requireSession(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "no_session")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, sess)))
+		next.ServeHTTP(w, r.WithContext(auth.WithSession(r.Context(), sess)))
 	})
 }
 

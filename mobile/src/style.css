@@ -116,3 +116,46 @@ h1 {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.keep-awake {
+  margin-block: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, #f9ab00 22%, transparent);
+}
+
+.keep-awake[hidden] {
+  display: none;
+}
+
+.file-progress {
+  grid-column: 1 / -1;
+  inline-size: 100%;
+  accent-color: var(--accent);
+}
+
+.file-progress[hidden] {
+  display: none;
+}
+
+.file[data-state="failed"] .file-status {
+  color: #d93025;
+  white-space: normal;
+}
+
+.file-retry {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+.file-retry[hidden] {
+  display: none;
+}

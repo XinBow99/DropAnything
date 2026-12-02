@@ -1,7 +1,7 @@
 // Command dropanything-poc is the phase-1 proof of concept: a plain CLI (no
 // Wails) that serves the phone web page on the LAN and prints a QR code with a
-// one-time token to the terminal. Upload, resume and dedup are added in the
-// following steps.
+// one-time token to the terminal, and stores uploaded files in --out. Hash
+// verification and dedup are added in the following steps.
 package main
 
 import (
@@ -25,6 +25,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 	"github.com/XinBow99/DropAnything/internal/netif"
 	"github.com/XinBow99/DropAnything/internal/server"
+	"github.com/XinBow99/DropAnything/internal/upload"
 	"github.com/XinBow99/DropAnything/mobile"
 )
 
@@ -84,6 +85,11 @@ func run() error {
 	fmt.Printf("Output folder: %s\n", out)
 
 	term := &terminal{base: base, invert: opt.qrInvert}
+	uploads, err := upload.New(upload.Config{OutDir: out, OnStored: term.fileStored})
+	if err != nil {
+		ln.Close()
+		return err
+	}
 	authMgr := auth.New(auth.Options{OnRotate: term.showQR})
 	tok, exp := authMgr.Token()
 	term.showQR(tok, exp)
@@ -93,6 +99,7 @@ func run() error {
 			Mobile:    mobile.Dist(),
 			Auth:      authMgr,
 			OnConnect: term.deviceConnected,
+			Files:     uploads.Handler(),
 		}),
 		// No ReadTimeout/WriteTimeout: large uploads legitimately take minutes.
 		ReadHeaderTimeout: 10 * time.Second,
@@ -163,4 +170,23 @@ func (t *terminal) deviceConnected(s auth.Session) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	fmt.Printf("\n[%s] Device connected: %s (the QR code above is for the next device)\n", s.CreatedAt.Format("15:04:05"), s.Device)
+}
+
+func (t *terminal) fileStored(s upload.Stored) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fmt.Printf("[%s] Received from %s: %s (%s)\n", time.Now().Format("15:04:05"), s.Device, s.Path, humanBytes(s.Size))
+}
+
+func humanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
 }

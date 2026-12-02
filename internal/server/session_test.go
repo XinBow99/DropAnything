@@ -125,7 +125,7 @@ func TestRequireSession(t *testing.T) {
 	cookie := sessionCookie(t, postSession(h, `{"token":"`+tok+`"}`, nil))
 
 	protected := s.requireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sess, ok := SessionFrom(r.Context())
+		sess, ok := auth.FromContext(r.Context())
 		if !ok {
 			t.Error("session missing from context")
 		}
@@ -171,5 +171,39 @@ func TestDeviceLabel(t *testing.T) {
 		if got := deviceLabel(ua); got != want {
 			t.Errorf("deviceLabel(%q) = %q, want %q", ua, got, want)
 		}
+	}
+}
+
+func TestFilesRequireSession(t *testing.T) {
+	a := auth.New(auth.Options{})
+	h := New(Config{
+		Mobile: fstest.MapFS{},
+		Auth:   a,
+		Files: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusCreated)
+		}),
+	})
+	tok, _ := a.Token()
+	cookie := sessionCookie(t, postSession(h, `{"token":"`+tok+`"}`, nil))
+
+	for _, tc := range []struct {
+		name   string
+		cookie *http.Cookie
+		want   int
+	}{
+		{"without session", nil, http.StatusUnauthorized},
+		{"with session", cookie, http.StatusCreated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/files/", nil)
+			if tc.cookie != nil {
+				req.AddCookie(tc.cookie)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("got %d, want %d", rec.Code, tc.want)
+			}
+		})
 	}
 }

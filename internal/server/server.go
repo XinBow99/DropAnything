@@ -21,12 +21,16 @@ type Config struct {
 	Auth *auth.Manager
 	// OnConnect, if set, is called after a phone redeems a token.
 	OnConnect func(auth.Session)
+	// Files is the tus upload handler, served under /files/ to signed-in
+	// phones only. It must strip the /files/ prefix itself.
+	Files http.Handler
 }
 
 type server struct {
 	mobile    fs.FS
 	auth      *auth.Manager
 	onConnect func(auth.Session)
+	files     http.Handler
 }
 
 // New returns the root handler.
@@ -35,7 +39,7 @@ func New(cfg Config) http.Handler {
 }
 
 func newServer(cfg Config) *server {
-	return &server{mobile: cfg.Mobile, auth: cfg.Auth, onConnect: cfg.OnConnect}
+	return &server{mobile: cfg.Mobile, auth: cfg.Auth, onConnect: cfg.OnConnect, files: cfg.Files}
 }
 
 func (s *server) routes() http.Handler {
@@ -45,7 +49,10 @@ func (s *server) routes() http.Handler {
 	})
 	mux.Handle("GET /m/", mobileHandler(s.mobile))
 	mux.HandleFunc("POST /api/session", s.handleSession)
-	// Endpoints added in later steps are wrapped with s.requireSession.
+	if s.files != nil {
+		// tus uses POST, HEAD, PATCH, DELETE and OPTIONS on these paths.
+		mux.Handle("/files/", s.requireSession(s.files))
+	}
 	return securityHeaders(mux)
 }
 

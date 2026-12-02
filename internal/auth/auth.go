@@ -108,6 +108,19 @@ func (m *Manager) Redeem(token, device string) (Session, error) {
 	return s, nil
 }
 
+type ctxKey struct{}
+
+// WithSession returns a copy of ctx carrying s.
+func WithSession(ctx context.Context, s Session) context.Context {
+	return context.WithValue(ctx, ctxKey{}, s)
+}
+
+// FromContext returns the session stored by WithSession.
+func FromContext(ctx context.Context) (Session, bool) {
+	s, ok := ctx.Value(ctxKey{}).(Session)
+	return s, ok
+}
+
 // Session looks up a session by ID.
 func (m *Manager) Session(id string) (Session, bool) {
 	if id == "" {

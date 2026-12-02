@@ -1,24 +1,46 @@
 // Phase 1: sign in with the one-time token from the QR code, then pick files
-// and list what the browser actually hands us (name, MIME type, size,
-// lastModified). Hashing and uploading come in later steps; this list already
-// shows whether iOS converted HEIC to JPEG.
+// and upload them to the computer with resumable (tus) uploads, a few at a
+// time. Hashing and dedup come in the next step.
 
-interface Picked {
+import { startUpload } from './upload';
+
+type State = 'waiting' | 'uploading' | 'done' | 'failed';
+
+interface Item {
   file: File;
-  status: string;
+  state: State;
+  percent: number;
+  error: string;
+  row: Row;
 }
 
-const picked: Picked[] = [];
+interface Row {
+  li: HTMLLIElement;
+  status: HTMLSpanElement;
+  progress: HTMLProgressElement;
+  retry: HTMLButtonElement;
+}
+
+/** Uploads running at once; the spec allows 2–3. */
+const MAX_UPLOADS = 3;
+
+const items: Item[] = [];
+const queue: Item[] = [];
+let active = 0;
+let nextRowId = 0;
 
 const listEl = mustGet<HTMLUListElement>('files');
 const summaryEl = mustGet<HTMLParagraphElement>('summary');
 const connectionEl = mustGet<HTMLParagraphElement>('connection');
+const keepAwakeEl = mustGet<HTMLParagraphElement>('keep-awake');
 const pickerButtons = [
   wirePicker('pick-media', 'input-media'),
   wirePicker('pick-any', 'input-any'),
 ];
 
 void connect();
+
+// ---- sign-in ---------------------------------------------------------------
 
 async function connect(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -58,6 +80,8 @@ function setConnection(state: 'ok' | 'error', message: string): void {
   connectionEl.textContent = message;
 }
 
+// ---- picking ---------------------------------------------------------------
+
 function wirePicker(buttonId: string, inputId: string): HTMLButtonElement {
   const button = mustGet<HTMLButtonElement>(buttonId);
   const input = mustGet<HTMLInputElement>(inputId);
@@ -73,27 +97,98 @@ function wirePicker(buttonId: string, inputId: string): HTMLButtonElement {
 
 function addFiles(files: File[]): void {
   const fragment = document.createDocumentFragment();
+  const added: Item[] = [];
   for (const file of files) {
-    const item: Picked = { file, status: '等待' };
-    picked.push(item);
-    fragment.append(renderRow(item));
+    const item: Item = { file, state: 'waiting', percent: 0, error: '', row: createRow(file) };
+    item.row.retry.addEventListener('click', () => retry(item));
+    items.push(item);
+    added.push(item);
+    fragment.append(item.row.li);
   }
   // One DOM insertion for the whole batch keeps 1000-file picks responsive.
   listEl.append(fragment);
+  for (const item of added) {
+    render(item);
+    queue.push(item);
+  }
+  updateSummary();
+  pump();
+}
+
+// ---- upload queue ----------------------------------------------------------
+
+function pump(): void {
+  while (active < MAX_UPLOADS && queue.length > 0) {
+    const item = queue.shift()!;
+    active++;
+    updateKeepAwake();
+    void run(item).finally(() => {
+      active--;
+      updateKeepAwake();
+      pump();
+    });
+  }
+}
+
+function run(item: Item): Promise<void> {
+  setState(item, 'uploading');
+  return new Promise((resolve) => {
+    const fail = (message: string): void => {
+      item.error = message;
+      setState(item, 'failed');
+      resolve();
+    };
+    startUpload(item.file, {
+      onProgress(sent, total) {
+        const percent = total > 0 ? Math.floor((sent / total) * 100) : 100;
+        // Touch the DOM only when the visible number changes.
+        if (percent !== item.percent) {
+          item.percent = percent;
+          render(item);
+        }
+      },
+      onSuccess() {
+        setState(item, 'done');
+        resolve();
+      },
+      onError: fail,
+    }).catch(() => fail('無法開始上傳'));
+  });
+}
+
+function retry(item: Item): void {
+  if (item.state !== 'failed') return;
+  item.error = '';
+  item.percent = 0;
+  setState(item, 'waiting');
+  queue.push(item);
+  pump();
+}
+
+function setState(item: Item, state: State): void {
+  item.state = state;
+  render(item);
   updateSummary();
 }
 
-function renderRow({ file, status }: Picked): HTMLLIElement {
+// ---- rendering -------------------------------------------------------------
+
+function createRow(file: File): Row {
   const li = document.createElement('li');
   li.className = 'file';
 
   const name = document.createElement('span');
   name.className = 'file-name';
+  name.id = `file-${nextRowId++}`;
   name.textContent = file.name;
 
-  const statusEl = document.createElement('span');
-  statusEl.className = 'file-status';
-  statusEl.textContent = status;
+  const status = document.createElement('span');
+  status.className = 'file-status';
+
+  const progress = document.createElement('progress');
+  progress.className = 'file-progress';
+  progress.max = 100;
+  progress.setAttribute('aria-labelledby', name.id);
 
   const meta = document.createElement('span');
   meta.className = 'file-meta';
@@ -103,13 +198,50 @@ function renderRow({ file, status }: Picked): HTMLLIElement {
     new Date(file.lastModified).toLocaleString('zh-TW'),
   ].join(' · ');
 
-  li.append(name, statusEl, meta);
-  return li;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'file-retry';
+  retry.textContent = '重傳';
+  retry.setAttribute('aria-describedby', name.id);
+
+  li.append(name, status, progress, meta, retry);
+  return { li, status, progress, retry };
+}
+
+const STATUS_TEXT: Record<State, string> = {
+  waiting: '等待',
+  uploading: '上傳中',
+  done: '完成',
+  failed: '失敗',
+};
+
+function render(item: Item): void {
+  const { row, state } = item;
+  row.li.dataset.state = state;
+  row.status.textContent = state === 'uploading' ? `上傳中 ${item.percent}%` : STATUS_TEXT[state];
+  row.progress.hidden = state !== 'uploading';
+  row.progress.value = item.percent;
+  row.retry.hidden = state !== 'failed';
+  if (state === 'failed') {
+    row.status.textContent = `失敗：${item.error}`;
+  }
 }
 
 function updateSummary(): void {
-  const total = picked.reduce((sum, p) => sum + p.file.size, 0);
-  summaryEl.textContent = `已選 ${picked.length} 個檔案，共 ${formatBytes(total)}`;
+  const counts: Record<State, number> = { waiting: 0, uploading: 0, done: 0, failed: 0 };
+  let total = 0;
+  for (const item of items) {
+    counts[item.state]++;
+    total += item.file.size;
+  }
+  const parts = [`已選 ${items.length} 個檔案，共 ${formatBytes(total)}`, `完成 ${counts.done}`];
+  if (counts.uploading + counts.waiting > 0) parts.push(`剩下 ${counts.uploading + counts.waiting}`);
+  if (counts.failed > 0) parts.push(`失敗 ${counts.failed}`);
+  summaryEl.textContent = parts.join('，');
+}
+
+function updateKeepAwake(): void {
+  keepAwakeEl.hidden = active === 0;
 }
 
 function formatBytes(bytes: number): string {
