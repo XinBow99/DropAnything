@@ -108,3 +108,4 @@ type Handler interface {
 - Live Photo 以「同名 .MOV ＋ 照片」配對：影片晚到就放進照片的資料夾；影片先到（已放在 Videos/）時，照片到達後把影片搬過去並更新索引路徑。
 - 整理方式在設定頁即時切換，只影響之後收到的檔案。
 - 「智慧分類」先保留：設定值 `smart` 已定義、設定頁顯示但不能選（標示「之後推出」），目前行為等同依拍攝日期整理。實際分類規則待定，之後以新的 organizer handler 加在依日期 handler 前面。
+- 發版（2026-12-02）：每次合併到 main，CI 全過後自動發 release，tag 格式 x.y.z（不加 v）。版本號依 Conventional Commits 計算（feat → y、fix 與其他 → z、`!` 或 BREAKING CHANGE → x），起始 0.2.0；0.x 版本標為 pre-release。Release 附 Windows（amd64、arm64）、macOS（Apple Silicon .app）、Linux（amd64）桌面程式與 SHA256SUMS.txt。
