@@ -19,6 +19,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@wailsio/runtime": "3.1.0"
+    "@mediapipe/tasks-retrieval": "1.2.3",
+    "@wailsio/runtime": "3.1.0",
+    "libheif-js": "1.23.5"
   }
 }

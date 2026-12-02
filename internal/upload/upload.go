@@ -115,6 +115,9 @@ type Config struct {
 	// Placer decides where a verified file goes (organizer.Organizer). If
 	// nil, files go straight into OutDir.
 	Placer Placer
+	// Annotate, if set, can fill in optional fields of a record before it is
+	// saved. It runs under the commit lock.
+	Annotate func(*dedup.Record)
 	// Logger receives errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -133,6 +136,7 @@ type Service struct {
 	onDone   func(Result)
 	onFailed func(Failure)
 	placer   Placer
+	annotate func(*dedup.Record)
 	log      *slog.Logger
 	tus      *handler.Handler
 
@@ -153,6 +157,7 @@ func New(cfg Config) (*Service, error) {
 		onDone:   cfg.OnDone,
 		onFailed: cfg.OnFailed,
 		placer:   cfg.Placer,
+		annotate: cfg.Annotate,
 		log:      cfg.Logger,
 	}
 	if s.log == nil {
@@ -334,6 +339,9 @@ func (s *Service) commit(ctx context.Context, res Result, binPath string, lastMo
 		return res, err
 	}
 	rec := dedup.Record{Hash: res.Hash, Size: res.Size, Name: res.Name, MIME: res.MIME, Path: dst, StoredAt: time.Now()}
+	if s.annotate != nil {
+		s.annotate(&rec)
+	}
 	if err := s.store.Add(rec); err != nil {
 		// Without a record the file would be invisible to dedup; undo the move
 		// so the phone's retry stores it properly.
@@ -345,6 +353,14 @@ func (s *Service) commit(ctx context.Context, res Result, binPath string, lastMo
 	res.Outcome = Stored
 	res.Path = dst
 	return res, nil
+}
+
+// Exclusive runs fn while no upload is being placed, so fn can move stored
+// files without racing the organizer or the duplicate check.
+func (s *Service) Exclusive(fn func() error) error {
+	s.commitMu.Lock()
+	defer s.commitMu.Unlock()
+	return fn()
 }
 
 func (s *Service) place(ctx context.Context, res Result, binPath string, lastModified time.Time) (string, error) {

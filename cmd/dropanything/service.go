@@ -9,6 +9,7 @@ import (
 	"github.com/XinBow99/DropAnything/internal/core"
 	"github.com/XinBow99/DropAnything/internal/dedup"
 	"github.com/XinBow99/DropAnything/internal/settings"
+	"github.com/XinBow99/DropAnything/internal/smart"
 )
 
 // DesktopService is bound to the frontend: each exported method can be called
@@ -104,6 +105,41 @@ func (s *DesktopService) RevealFile(path string) error {
 	}
 	return s.app.Env.OpenFileManager(path, true)
 }
+
+// GetSmartStatus returns the state of the model and the photos waiting for it.
+func (s *DesktopService) GetSmartStatus() core.SmartStatus { return s.engine.SmartStatus() }
+
+// StartModelDownload downloads the smart-sorting model in the background. The
+// UI asks the user first.
+func (s *DesktopService) StartModelDownload() { s.engine.Model().Start() }
+
+// CancelModelDownload stops the download and keeps what arrived.
+func (s *DesktopService) CancelModelDownload() { s.engine.Model().Cancel() }
+
+// RemoveModel deletes the model and goes back to sorting by date.
+func (s *DesktopService) RemoveModel() error { return s.engine.RemoveModel() }
+
+// NextSmartJob returns the next photo for the model, or nil.
+func (s *DesktopService) NextSmartJob() (*core.SmartJob, error) { return s.engine.NextSmart() }
+
+// FinishSmartJob moves a photo to the category the model chose ("" = not sure).
+func (s *DesktopService) FinishSmartJob(hash, category string, failed bool) error {
+	return s.engine.FinishSmart(hash, category, failed)
+}
+
+// RetrySmart classifies the photos that failed again.
+func (s *DesktopService) RetrySmart() error { return s.engine.RetrySmart() }
+
+// ListLabels returns the user's own labels.
+func (s *DesktopService) ListLabels() []smart.Label { return s.engine.Labels().List() }
+
+// SaveLabel adds or changes a label.
+func (s *DesktopService) SaveLabel(in smart.LabelInput) (smart.Label, error) {
+	return s.engine.Labels().Save(in)
+}
+
+// DeleteLabel removes a label; photos already sorted stay where they are.
+func (s *DesktopService) DeleteLabel(id string) error { return s.engine.Labels().Delete(id) }
 
 // ServiceShutdown stops the server when the app quits.
 func (s *DesktopService) ServiceShutdown() error {

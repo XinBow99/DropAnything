@@ -16,8 +16,7 @@ import (
 const (
 	OrganizeByDate = "date"
 	OrganizeFlat   = "flat"
-	// OrganizeSmart is reserved for content-based sorting, not built yet; the
-	// UI does not offer it and the organizer treats it as OrganizeByDate.
+	// OrganizeSmart sorts photos by content and other files by type.
 	OrganizeSmart = "smart"
 )
 
@@ -36,7 +35,7 @@ type Settings struct {
 	Port int `json:"port"`
 	// Interface is the network interface name used for the QR code; "" = automatic.
 	Interface string `json:"interface"`
-	// Organize is OrganizeByDate, OrganizeFlat or (reserved) OrganizeSmart.
+	// Organize is OrganizeByDate, OrganizeFlat or OrganizeSmart.
 	Organize string `json:"organize"`
 	// CloseToTray keeps the server running in the tray when the window
 	// closes; off (the default), closing the window quits the app.

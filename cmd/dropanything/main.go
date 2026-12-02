@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -39,6 +40,11 @@ func run() error {
 	// gives the defaults, and the engine reports the problem.
 	initial, _ := settings.NewStore(settingsPath).Load()
 
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return fmt.Errorf("find cache folder: %w", err)
+	}
+
 	svc := &DesktopService{settingsPath: settingsPath}
 	var show func()
 	app := application.New(application.Options{
@@ -46,8 +52,11 @@ func run() error {
 		Description: "把手機的照片和檔案透過區網傳到電腦",
 		Icon:        appIcon, // window title bar and taskbar
 		Services:    []application.Service{application.NewService(svc)},
-		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(desktop.Dist())},
-		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
+		Assets: application.AssetOptions{
+			Handler:    application.AssetFileServerFS(desktop.Dist()),
+			Middleware: smartAssets(func() *core.Engine { return svc.engine }),
+		},
+		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		// A second copy would fight over the port; bring the first one forward instead.
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "io.github.xinbow99.dropanything",
@@ -57,7 +66,11 @@ func run() error {
 
 	engine := core.New(settings.NewStore(settingsPath),
 		func(name string, data any) { app.Event.Emit(name, data) },
-		core.Options{Mobile: mobile.Dist()})
+		core.Options{
+			Mobile:   mobile.Dist(),
+			SmartDir: filepath.Join(filepath.Dir(settingsPath), "smart"),
+			ModelDir: filepath.Join(cache, "DropAnything", "models"),
+		})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "DropAnything",

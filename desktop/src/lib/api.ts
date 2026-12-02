@@ -58,6 +58,42 @@ export interface HistoryItem {
   mime?: string;
   path: string;
   storedAt: string;
+  /** Smart-sorting category, if the file has one. */
+  category?: string;
+  /** Set while the model still has to look at the photo, could not, or was not sure. */
+  smart?: 'pending' | 'failed' | 'unsure';
+}
+
+export interface SmartStatus {
+  model: {
+    state: 'none' | 'downloading' | 'ready' | 'failed';
+    received: number;
+    total: number;
+    error?: string;
+  };
+  /** Photos waiting for the model. */
+  pending: number;
+  failed: number;
+}
+
+export interface SmartJob {
+  hash: string;
+  name: string;
+  size: number;
+}
+
+/** One of the user's own categories (internal/smart.Label). */
+export interface Label {
+  id: string;
+  name: string;
+  /** IDs of stored reference pictures. */
+  images: string[];
+  texts: string[];
+}
+
+export interface LabelInput extends Label {
+  /** JPEG pictures to add, base64. */
+  newImages: string[];
 }
 
 export interface Status {
@@ -84,7 +120,6 @@ export interface Settings {
   outputDir: string;
   port: number;
   interface: string;
-  /** 'smart' is reserved for a later version and sorts by date for now. */
   organize: 'date' | 'flat' | 'smart';
   closeToTray: boolean;
   theme: 'system' | 'light' | 'dark';
@@ -115,6 +150,7 @@ export interface EventMap {
   'file:done': FileEvent;
   'file:skipped': FileEvent;
   'file:failed': FileEvent;
+  'smart:changed': SmartStatus;
 }
 
 const call = <T>(method: string, ...args: unknown[]) =>
@@ -131,6 +167,17 @@ export const api = {
   getSettings: () => call<Settings>('GetSettings'),
   getAppInfo: () => call<AppInfo>('GetAppInfo'),
   saveSettings: (s: Settings) => call<void>('SaveSettings', s),
+  getSmartStatus: () => call<SmartStatus>('GetSmartStatus'),
+  startModelDownload: () => call<void>('StartModelDownload'),
+  cancelModelDownload: () => call<void>('CancelModelDownload'),
+  removeModel: () => call<void>('RemoveModel'),
+  /** Resolves to null when no photo is waiting. */
+  nextSmartJob: () => call<SmartJob | null>('NextSmartJob'),
+  finishSmartJob: (hash: string, category: string, failed: boolean) => call<void>('FinishSmartJob', hash, category, failed),
+  retrySmart: () => call<void>('RetrySmart'),
+  listLabels: () => call<Label[]>('ListLabels'),
+  saveLabel: (label: LabelInput) => call<Label>('SaveLabel', label),
+  deleteLabel: (id: string) => call<void>('DeleteLabel', id),
   /** Resolves to the chosen folder, or "" when the user cancelled. */
   pickOutputDir: () => call<string>('PickOutputDir'),
   openOutputDir: () => call<void>('OpenOutputDir'),

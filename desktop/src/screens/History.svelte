@@ -8,7 +8,7 @@
   import FileName from '../components/FileName.svelte';
   import Icon from '../components/Icon.svelte';
   import { api, errorText, on, type HistoryItem } from '../lib/api';
-  import { clockTime, dayKey, dayLabel, fileKind, formatBytes } from '../lib/format';
+  import { categoryLabel, clockTime, dayKey, dayLabel, fileKind, formatBytes } from '../lib/format';
   import { act, app } from '../lib/store.svelte';
 
   type Kind = 'all' | 'image' | 'video' | 'file';
@@ -27,6 +27,8 @@
   let loadError = $state('');
   let query = $state('');
   let kind = $state<Kind>('all');
+  /** Smart-sorting category to show; '' = all. */
+  let category = $state('');
 
   async function load(): Promise<void> {
     try {
@@ -49,6 +51,13 @@
     let lastDir = app.status?.outputDir;
     let lastOk = app.status?.outputOk;
     const offDone = on('file:done', reload);
+    // Also sent for every bit of download progress, which changes no file.
+    let lastSorted = '';
+    const offSmart = on('smart:changed', (s) => {
+      const sorted = `${s.pending}/${s.failed}`;
+      if (sorted !== lastSorted) reload();
+      lastSorted = sorted;
+    });
     const offStatus = on('status:changed', (s) => {
       // The output folder changed or came back: its index is a different one.
       if (s.outputDir !== lastDir || s.outputOk !== lastOk) reload();
@@ -58,15 +67,19 @@
     return () => {
       clearTimeout(timer);
       offDone();
+      offSmart();
       offStatus();
     };
   });
 
   const kindOf = (i: HistoryItem) => fileKind(i.name, i.mime);
+  const categories = $derived([...new Set((items ?? []).map(categoryLabel).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant')));
+  // A category can disappear (the last photo got sorted); then show everything.
+  const activeCategory = $derived(categories.includes(category) ? category : '');
   const totalBytes = $derived((items ?? []).reduce((sum, i) => sum + i.size, 0));
   const matches = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return (items ?? []).filter((i) => (kind === 'all' || kindOf(i) === kind) && (!q || i.name.toLowerCase().includes(q)));
+    return (items ?? []).filter((i) => (kind === 'all' || kindOf(i) === kind) && (!activeCategory || categoryLabel(i) === activeCategory) && (!q || i.name.toLowerCase().includes(q)));
   });
   const groups = $derived.by(() => {
     const out: { key: string; label: string; rows: HistoryItem[] }[] = [];
@@ -126,6 +139,15 @@
           >{tab.label}</button>
         {/each}
       </div>
+      {#if categories.length > 0}
+        <label class="flex items-center gap-2 text-sm">
+          <span class="text-muted">分類</span>
+          <select bind:value={() => activeCategory, (v) => (category = v)} class="min-h-10 rounded-lg border border-line bg-canvas px-2.5 text-sm">
+            <option value="">全部</option>
+            {#each categories as c (c)}<option value={c}>{c}</option>{/each}
+          </select>
+        </label>
+      {/if}
     </div>
 
     {#if matches.length === 0}
@@ -145,6 +167,9 @@
                   <FileName name={item.name} class="text-sm font-medium" />
                   <span class="text-[13px] text-muted tabular-nums">{clockTime(item.storedAt)} · {formatBytes(item.size)}</span>
                 </span>
+                {#if categoryLabel(item)}
+                  <span class="shrink-0 rounded-md px-2.5 py-1 text-[13px] font-semibold {item.smart ? 'text-muted' : 'bg-surface'}">{categoryLabel(item)}</span>
+                {/if}
                 <button
                   type="button"
                   onclick={() => act(() => api.revealFile(item.path))}

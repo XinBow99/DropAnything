@@ -221,6 +221,7 @@ func (e *Engine) uploadDone(r upload.Result) {
 		e.emit(EventTransferDevice, info)
 	}
 	e.emitStatus()
+	e.smartAfterUpload(r)
 }
 
 func (e *Engine) uploadFailed(f upload.Failure) {

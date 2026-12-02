@@ -89,6 +89,7 @@ The script builds `mobile/` and `desktop/` with npm, then the Go app with both e
 
 - [ ] LAN upload with resumable transfers and deduplication
 - [ ] Date-based organizing, Live Photo pairing
+- [x] Smart sorting by photo content, with your own labels (on-device model, optional download)
 - [ ] Desktop UI with system tray
 - [ ] Windows / macOS installers
 - [ ] Text, clipboard and link drops

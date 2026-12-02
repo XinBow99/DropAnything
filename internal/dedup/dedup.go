@@ -26,7 +26,19 @@ type Record struct {
 	MIME     string    `json:"mime,omitempty"`
 	Path     string    `json:"path"` // absolute path on disk
 	StoredAt time.Time `json:"storedAt"`
+	// Category is the smart-sorting folder the file went to, if any.
+	Category string `json:"category,omitempty"`
+	// Smart says where a photo stands with the model; empty once it is sorted
+	// and for files the model never looks at.
+	Smart string `json:"smart,omitempty"`
 }
+
+// Values of Record.Smart.
+const (
+	SmartPending = "pending" // waiting for the model
+	SmartFailed  = "failed"  // the model could not read it
+	SmartUnsure  = "unsure"  // looked at, but fits no category
+)
 
 // Store answers "do we already have this file?" and records new ones.
 type Store interface {
@@ -143,6 +155,38 @@ func (s *JSONL) List() []Record {
 		}
 		return list[i].Path < list[j].Path
 	})
+	return list
+}
+
+// Get returns the record of a stored file.
+func (s *JSONL) Get(hash string) (Record, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[hash]
+	return r, ok
+}
+
+// Update changes one record and saves it.
+func (s *JSONL) Update(hash string, change func(*Record)) error {
+	r, ok := s.Get(hash)
+	if !ok {
+		return fmt.Errorf("dedup: no stored file with hash %q", hash)
+	}
+	change(&r)
+	return s.Add(r)
+}
+
+// WithSmart returns the records in the given Smart state, oldest first.
+func (s *JSONL) WithSmart(state string) []Record {
+	s.mu.Lock()
+	var list []Record
+	for _, r := range s.records {
+		if r.Smart == state {
+			list = append(list, r)
+		}
+	}
+	s.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i].StoredAt.Before(list[j].StoredAt) })
 	return list
 }
 

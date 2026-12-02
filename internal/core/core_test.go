@@ -87,6 +87,8 @@ func start(t *testing.T, outDir string) *harness {
 	e := New(store, rec.emit, Options{
 		ListenAddr: "127.0.0.1:0",
 		Mobile:     fstest.MapFS{"index.html": {Data: []byte("ok")}},
+		SmartDir:   t.TempDir(),
+		ModelDir:   t.TempDir(),
 	})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)

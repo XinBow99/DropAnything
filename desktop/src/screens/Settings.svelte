@@ -1,14 +1,19 @@
 <!--
-  設定: output folder, network and port, appearance, close-to-tray. Most controls save as
-  soon as they change; the port needs an explicit 套用 because half-typed
-  numbers are not valid ports.
+  設定, in two panes: the list of topics and the rows of the selected one. When
+  there is no room for both, one shows at a time. Most controls save as soon as
+  they change; the port needs an explicit 套用 because half-typed numbers are
+  not valid ports.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import Icon from '../components/Icon.svelte';
-  import { api, type AppInfo, type Settings } from '../lib/api';
+  import { onMount, tick } from 'svelte';
+  import EnableSmart from '../components/EnableSmart.svelte';
+  import Icon, { type IconName } from '../components/Icon.svelte';
+  import SettingsGroup from '../components/SettingsGroup.svelte';
+  import SmartSettings from '../components/SmartSettings.svelte';
+  import { api, type AppInfo, type Label, type Settings } from '../lib/api';
   import { formatBytes, kindLabel } from '../lib/format';
   import { act, app, refreshInterfaces } from '../lib/store.svelte';
+  import LabelEditor from './LabelEditor.svelte';
   import { applyTheme, systemIsDark, type Theme } from '../lib/theme';
 
   let settings = $state<Settings | null>(null);
@@ -26,6 +31,7 @@
     const [s, i] = await Promise.all([api.getSettings(), api.getAppInfo()]);
     settings = s;
     theme = s.theme;
+    organize = s.organize;
     info = i;
     portText = String(s.port);
   }
@@ -60,6 +66,30 @@
     }
   }
 
+  // The selected organize mode; like the theme, bound so it can move back.
+  let organize = $state<Settings['organize']>('date');
+  /** The download question is open. */
+  let asking = $state(false);
+  /** The label being edited; null = a new one, undefined = not editing. */
+  let editing = $state<Label | null | undefined>(undefined);
+
+  /** Saves the mode, but asks first when smart sorting has no model yet. */
+  async function setOrganize(next: Settings['organize']): Promise<void> {
+    const state = app.smart?.model.state;
+    if (next === 'smart' && state !== 'ready' && state !== 'downloading') asking = true;
+    else await save({ organize: next });
+  }
+
+  async function enableSmart(): Promise<void> {
+    asking = false;
+    if (await save({ organize: 'smart' })) await act(api.startModelDownload);
+  }
+
+  function declineSmart(): void {
+    asking = false;
+    if (settings) organize = settings.organize;
+  }
+
   /** Re-reads what is saved without clearing an error the user should see. */
   async function reload(): Promise<void> {
     try {
@@ -82,16 +112,52 @@
     await reload();
   }
 
-  /** Example layout for each organize mode, shown under the options. */
-  function organizePreview(mode: Settings['organize']): string[] {
-    return mode !== 'flat'
-      ? [
-          '├─ Photos/2026/12/IMG_4186.HEIC',
-          '├─ Photos/2026/12/IMG_4190.HEIC + IMG_4190.MOV（Live Photo）',
-          '├─ Videos/2026/12/IMG_4187.MOV',
-          '└─ Files/2026-12-02/租屋合約.pdf',
-        ]
-      : ['├─ IMG_4186.HEIC', '├─ IMG_4187.MOV', '├─ IMG_4187_1.MOV', '└─ 租屋合約.pdf'];
+  const MODES: { value: Settings['organize']; label: string; note: string; example: string }[] = [
+    {
+      value: 'date',
+      label: '依拍攝日期',
+      note: '照片和影片依拍攝的年、月，其他檔案依收到的日期。Live Photo 的照片和影片放在一起。',
+      example: 'Photos/2026/12/IMG_4186.HEIC',
+    },
+    { value: 'flat', label: '全部放在同一個資料夾', note: '不分類，檔名重複時自動加上 _1、_2。', example: 'IMG_4186.HEIC' },
+    {
+      value: 'smart',
+      label: '智慧分類',
+      note: '照片依內容，其他檔案依類型。標籤和模型在「智慧分類」設定。',
+      example: 'Photos/食物/2026/12/IMG_4186.HEIC',
+    },
+  ];
+  const mode = $derived(MODES.find((m) => m.value === organize) ?? MODES[0]);
+
+  type Topic = 'files' | 'smart' | 'network' | 'look' | 'general';
+  // Tile colours are fixed: the white icon needs 3:1 on them in both themes.
+  const TOPICS: { id: Topic; label: string; icon: IconName; tile: string }[] = [
+    { id: 'files', label: '檔案儲存', icon: 'folder', tile: 'bg-[#2563eb]' },
+    { id: 'smart', label: '智慧分類', icon: 'tag', tile: 'bg-[#7c3aed]' },
+    { id: 'network', label: '網路', icon: 'wifi', tile: 'bg-[#15803d]' },
+    { id: 'look', label: '外觀', icon: 'contrast', tile: 'bg-[#3f3f46]' },
+    { id: 'general', label: '一般', icon: 'settings', tile: 'bg-[#71717a]' },
+  ];
+  let topic = $state<Topic>('files');
+  /** Only matters without room for both panes: the topic covers the list. */
+  let opened = $state(false);
+  const title = $derived(TOPICS.find((t) => t.id === topic)?.label ?? '');
+  let heading = $state<HTMLElement>();
+  let list = $state<HTMLElement>();
+
+  async function openTopic(next: Topic): Promise<void> {
+    topic = next;
+    editing = undefined;
+    opened = true;
+    await tick();
+    // In one pane the pressed button just disappeared; carry the focus along.
+    if (!list?.checkVisibility()) heading?.focus();
+  }
+
+  async function backToList(): Promise<void> {
+    opened = false;
+    await tick();
+    list?.querySelector<HTMLElement>('[aria-current]')?.focus();
   }
 
   async function applyPort(): Promise<void> {
@@ -103,194 +169,189 @@
   }
 </script>
 
-<div class="mx-auto flex max-w-3xl flex-col gap-7">
-  <h1 class="text-2xl font-semibold tracking-tight">設定</h1>
+{#if asking}
+  <EnableSmart bytes={(app.smart?.model.total ?? 0) - (app.smart?.model.received ?? 0)} onaccept={enableSmart} ondecline={declineSmart} />
+{/if}
 
-  {#if app.error}
-    <p role="alert" class="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{app.error}</p>
-  {/if}
+<div class="@container/settings h-full bg-inset">
+  <div class="flex h-full">
+    <nav
+      bind:this={list}
+      aria-label="設定項目"
+      class="w-full shrink-0 overflow-y-auto px-4 pt-8 pb-12 @2xl/settings:block @2xl/settings:w-60 @2xl/settings:border-r @2xl/settings:border-line {opened ? 'hidden' : ''}"
+    >
+      <h1 class="mb-4 px-3 text-2xl font-semibold tracking-tight">設定</h1>
+      <ul class="flex flex-col gap-0.5">
+        {#each TOPICS as t (t.id)}
+          <li>
+            <button
+              type="button"
+              aria-current={topic === t.id ? 'true' : undefined}
+              onclick={() => openTopic(t.id)}
+              class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] {topic === t.id ? '@2xl/settings:bg-[#2563eb] @2xl/settings:text-white' : 'hover:bg-ink/5'}"
+            >
+              <span class="grid size-7 shrink-0 place-items-center rounded-md text-white {t.tile}"><Icon name={t.icon} size={16} /></span>
+              <span class="flex-1">{t.label}</span>
+              <Icon name="chevron" size={16} class="text-muted @2xl/settings:hidden" />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </nav>
 
-  {#if settings}
-    <section aria-labelledby="storage-title">
-      <h2 id="storage-title" class="mb-2.5 text-[15px] font-semibold">檔案儲存</h2>
-      <div class="divide-y divide-line rounded-xl border border-line">
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
-          <div class="min-w-0 flex-[1_1_280px]">
-            <p class="text-sm font-semibold">輸出資料夾</p>
-            <p class="mt-1 truncate text-sm" title={settings.outputDir}>{settings.outputDir}</p>
-            <p class="mt-1 text-[13px] text-muted">
-              {#if status?.outputOk}剩餘 {formatBytes(status.freeBytes)}。{:else}<span class="text-danger">{status?.outputError || '這個資料夾目前無法使用'}。</span>{/if}
-              變更後只影響之後收到的檔案，已經收到的不會搬動。
-            </p>
-          </div>
-          <div class="flex gap-2">
-            {#if status?.outputOk}
-              <button type="button" onclick={() => act(api.openOutputDir)} class="min-h-10 rounded-lg px-3 text-sm font-semibold text-accent-text hover:bg-surface">開啟</button>
+    {#key `${topic}/${editing === undefined ? '' : (editing?.id ?? 'new')}`}
+      <div class="relative min-w-0 flex-1 overflow-y-auto px-6 pt-8 pb-12 @2xl/settings:block {opened ? '' : 'hidden'}">
+        <div class="mx-auto flex max-w-2xl flex-col gap-7">
+          {#if editing !== undefined}
+            <LabelEditor label={editing} onclose={() => (editing = undefined)} />
+          {:else}
+            <header class="flex items-center gap-1">
+              <button type="button" onclick={backToList} aria-label="回到設定項目" class="-ml-2 grid size-11 place-items-center rounded-lg text-accent-text hover:bg-ink/5 @2xl/settings:hidden">
+                <Icon name="back" size={20} />
+              </button>
+              <h2 bind:this={heading} tabindex="-1" class="text-xl font-semibold tracking-tight outline-none">{title}</h2>
+            </header>
+
+            {#if app.error}
+              <p role="alert" class="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{app.error}</p>
             {/if}
-            <button type="button" onclick={pickFolder} class="min-h-10 rounded-lg bg-surface px-4 text-sm font-semibold">選擇資料夾…</button>
-          </div>
-        </div>
 
-        <fieldset class="p-4" aria-describedby="organize-note">
-          <legend class="float-left mb-2.5 w-full text-sm font-semibold">整理方式</legend>
-          <div class="clear-both flex flex-col gap-1">
-            <label class="flex cursor-pointer items-start gap-2.5 py-1.5">
-              <input type="radio" name="organize" value="date" class="mt-0.5 size-4.5" checked={settings.organize === 'date'}
-                onchange={() => save({ organize: 'date' })} />
-              <span class="flex flex-col">
-                <span class="text-sm font-medium">依拍攝日期整理（建議）</span>
-                <span class="text-[13px] text-muted">照片和影片依拍攝的年、月分資料夾，其他檔案依收到的日期；Live Photo 的照片和影片放在一起。</span>
-              </span>
-            </label>
-            <label class="flex cursor-pointer items-start gap-2.5 py-1.5">
-              <input type="radio" name="organize" value="flat" class="mt-0.5 size-4.5" checked={settings.organize === 'flat'}
-                onchange={() => save({ organize: 'flat' })} />
-              <span class="flex flex-col">
-                <span class="text-sm font-medium">全部放在同一個資料夾</span>
-                <span class="text-[13px] text-muted">不分類，檔名重複時自動加上 _1、_2。</span>
-              </span>
-            </label>
-            <label class="flex items-start gap-2.5 py-1.5 text-muted" aria-describedby="smart-soon">
-              <input type="radio" name="organize" value="smart" class="mt-0.5 size-4.5" disabled checked={settings.organize === 'smart'} />
-              <span class="flex flex-col">
-                <span class="flex items-center gap-2 text-sm font-medium">
-                  智慧分類
-                  <span id="smart-soon" class="rounded-full bg-surface px-2 py-0.5 text-xs font-medium">之後推出</span>
-                </span>
-                <span class="text-[13px]">依照片和檔案的內容自動分類。</span>
-              </span>
-            </label>
-          </div>
-          <div class="mt-2.5 rounded-lg border border-line bg-sidebar px-3.5 py-3 font-mono text-[13px] leading-7" aria-label="資料夾結構範例">
-            <div class="font-semibold">{settings.outputDir.split(/[\\/]/).pop() || 'DropAnything'}</div>
-            {#each organizePreview(settings.organize) as line (line)}
-              <div class="whitespace-pre text-ink/80">{line}</div>
-            {/each}
-          </div>
-          <p id="organize-note" class="mt-2 text-[13px] text-muted">變更後只影響之後收到的檔案，已經收到的不會搬動。</p>
-        </fieldset>
-      </div>
-    </section>
-
-    <section aria-labelledby="network-title">
-      <h2 id="network-title" class="mb-2.5 text-[15px] font-semibold">網路</h2>
-      <div class="divide-y divide-line rounded-xl border border-line">
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
-          <div class="flex-[1_1_280px]">
-            <label for="iface" class="text-sm font-semibold">QR code 使用的網路</label>
-            <p id="iface-help" class="mt-1 text-[13px] text-muted">手機和電腦要在同一個網路。自動選擇會優先用 Wi-Fi。</p>
-          </div>
-          <select
-            id="iface"
-            aria-describedby="iface-help"
-            value={settings.interface}
-            onchange={(e) => save({ interface: e.currentTarget.value })}
-            class="min-h-10 min-w-60 rounded-lg border border-line bg-canvas px-2.5 text-sm"
-          >
-            <option value="">自動選擇</option>
-            {#each usable as iface (iface.name + iface.ip)}
-              <option value={iface.name}>{kindLabel(iface.kind)} · {iface.ip}（{iface.name}）</option>
-            {/each}
-            {#if settings.interface && !usable.some((i) => i.name === settings!.interface)}
-              <option value={settings.interface}>{settings.interface}（目前找不到）</option>
-            {/if}
-          </select>
-        </div>
-
-        <form class="flex flex-wrap items-start gap-x-4 gap-y-3 p-4" onsubmit={(e) => { e.preventDefault(); void applyPort(); }}>
-          <div class="flex-[1_1_280px]">
-            <label for="port" class="text-sm font-semibold">連接埠</label>
-            <p id="port-help" class="mt-1 text-[13px] text-muted">1024 到 65535。如果顯示「已被其他程式使用」，換一個數字。</p>
-          </div>
-          <div class="flex items-start gap-2">
-            <div class="flex flex-col">
-              <input
-                id="port"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-                bind:value={portText}
-                aria-invalid={!portValid}
-                aria-describedby="port-help port-error"
-                class="min-h-10 w-28 rounded-lg border px-3 text-sm tabular-nums {portValid ? 'border-line' : 'border-danger'}"
-              />
-              <span id="port-error" class="mt-1 text-xs text-danger">{portValid ? '' : '請輸入 1024 到 65535 的數字'}</span>
-            </div>
-            <button type="submit" disabled={!portValid || !portChanged} class="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-ink disabled:opacity-40">套用</button>
-          </div>
-          {#if portMessage}
-            <p role="status" class="basis-full text-[13px] text-success">{portMessage}</p>
-          {/if}
-        </form>
-      </div>
-    </section>
-
-    <section aria-labelledby="look-title">
-      <h2 id="look-title" class="mb-2.5 text-[15px] font-semibold">外觀</h2>
-      <fieldset class="rounded-xl border border-line p-4">
-        <legend class="sr-only">主題</legend>
-        <div class="grid grid-cols-3 gap-3">
-          {#each themes as t (t.value)}
-            <!-- relative: keeps the sr-only (absolute) radio inside the card; otherwise it sits far down the page, the page scrolls, and focusing it shifts the whole window. -->
-            <label class="relative flex cursor-pointer flex-col gap-2.5 rounded-lg border border-line p-2.5 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
-              <!-- Preview: each half pins its scheme (scheme-* classes, see app.css), so the tokens show that theme. -->
-              <span class="flex h-14 overflow-hidden rounded-md border border-line" aria-hidden="true">
-                {#each t.swatch ? [t.swatch] : ['light', 'dark'] as scheme (scheme)}
-                  <span class="flex flex-1 flex-col gap-1.5 bg-canvas p-2 {scheme === 'dark' ? 'scheme-dark' : 'scheme-light'}">
-                    <span class="h-1.5 w-3/4 rounded-full bg-ink/80"></span>
-                    <span class="h-1.5 w-1/2 rounded-full bg-muted/60"></span>
-                    <span class="mt-auto h-2 w-1/3 rounded-full bg-accent"></span>
-                  </span>
-                {/each}
-              </span>
-              <span class="flex items-center gap-2">
-                <input type="radio" name="theme" value={t.value} class="sr-only" bind:group={theme}
-                  onchange={() => setTheme(t.value)} />
-                <span class="text-sm font-medium">{t.label}</span>
-                {#if t.value === 'system'}
-                  <span class="text-[13px] text-muted">目前{systemDark ? '深色' : '淺色'}</span>
+            {#if !settings}
+              {#if !app.error}<p class="py-10 text-center text-sm text-muted">讀取中…</p>{/if}
+            {:else if topic === 'files'}
+              <SettingsGroup title="輸出資料夾">
+                <p class="row"><span class="min-w-0 break-all select-text">{settings.outputDir}</span></p>
+                <button type="button" class="row text-accent-text" onclick={pickFolder}>選擇資料夾…</button>
+                {#if status?.outputOk}
+                  <button type="button" class="row text-accent-text" onclick={() => act(api.openOutputDir)}>在檔案管理員中開啟</button>
                 {/if}
-              </span>
-            </label>
-          {/each}
+                {#snippet note()}
+                  {#if status?.outputOk}剩餘 {formatBytes(status.freeBytes)}。{:else}<span class="text-danger">{status?.outputError || '這個資料夾目前無法使用'}。</span>{/if}
+                {/snippet}
+              </SettingsGroup>
+
+              <div role="radiogroup" aria-label="整理方式">
+                <SettingsGroup title="整理方式">
+                  {#each MODES as m (m.value)}
+                    {@const blocked = m.value === 'smart' && app.gpu !== true && organize !== 'smart'}
+                    <label class="row relative {blocked ? 'text-muted' : 'cursor-pointer'}">
+                      <span class="flex-1">{m.label}</span>
+                      <input type="radio" name="organize" value={m.value} class="peer sr-only" bind:group={organize} disabled={blocked} onchange={() => setOrganize(m.value)} />
+                      <Icon name="check" size={20} class="invisible text-accent-text peer-checked:visible" />
+                    </label>
+                  {/each}
+                  {#snippet note()}
+                    <p>{mode.note}</p>
+                    <p class="mt-1 break-all">例如 {mode.example}</p>
+                    <p class="mt-1">變更後只影響之後收到的檔案，已經收到的不會搬動。</p>
+                  {/snippet}
+                </SettingsGroup>
+              </div>
+            {:else if topic === 'smart'}
+              <SmartSettings
+                enabled={organize === 'smart'}
+                ontoggle={(on) => {
+                  organize = on ? 'smart' : 'date';
+                  void setOrganize(organize);
+                }}
+                onedit={(label) => (editing = label)}
+                onremoved={reload}
+              />
+            {:else if topic === 'network'}
+              <SettingsGroup>
+                <div class="row flex-wrap">
+                  <label for="iface" class="flex-1 whitespace-nowrap">QR code 使用的網路</label>
+                  <select
+                    id="iface"
+                    aria-describedby="iface-help"
+                    value={settings.interface}
+                    onchange={(e) => save({ interface: e.currentTarget.value })}
+                    class="min-h-9 max-w-full min-w-0 rounded-lg bg-inset px-2.5 text-sm"
+                  >
+                    <option value="">自動選擇</option>
+                    {#each usable as iface (iface.name + iface.ip)}
+                      <option value={iface.name}>{kindLabel(iface.kind)} · {iface.ip}（{iface.name}）</option>
+                    {/each}
+                    {#if settings.interface && !usable.some((i) => i.name === settings!.interface)}
+                      <option value={settings.interface}>{settings.interface}（目前找不到）</option>
+                    {/if}
+                  </select>
+                </div>
+                {#snippet note()}<p id="iface-help">手機和電腦要在同一個網路。自動選擇會優先用 Wi-Fi。</p>{/snippet}
+              </SettingsGroup>
+
+              <form onsubmit={(e) => { e.preventDefault(); void applyPort(); }}>
+                <SettingsGroup>
+                  <div class="row">
+                    <label for="port" class="flex-1">連接埠</label>
+                    <input
+                      id="port"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      bind:value={portText}
+                      aria-invalid={!portValid}
+                      aria-describedby="port-help"
+                      class="min-h-9 w-24 rounded-lg border bg-inset px-2.5 text-right text-sm tabular-nums {portValid ? 'border-transparent' : 'border-danger'}"
+                    />
+                    <button type="submit" disabled={!portValid || !portChanged} class="min-h-9 rounded-lg px-2 text-sm font-semibold text-accent-text disabled:text-muted">套用</button>
+                  </div>
+                  {#snippet note()}
+                    <p id="port-help" class={portValid ? '' : 'text-danger'}>
+                      {portValid ? '1024 到 65535。如果顯示「已被其他程式使用」，換一個數字。' : '請輸入 1024 到 65535 的數字。'}
+                    </p>
+                    {#if portMessage}<p role="status" class="mt-1 text-success">{portMessage}</p>{/if}
+                  {/snippet}
+                </SettingsGroup>
+              </form>
+            {:else if topic === 'look'}
+              <div role="radiogroup" aria-label="主題">
+                <SettingsGroup>
+                  <div class="grid grid-cols-3 gap-2 p-3">
+                    {#each themes as t (t.value)}
+                      <!-- relative: keeps the sr-only (absolute) radio inside the label, so focusing it never scrolls the page. -->
+                      <label class="relative flex cursor-pointer flex-col items-center gap-2 rounded-lg p-2 has-focus-visible:outline-2 has-focus-visible:outline-accent">
+                        <!-- Preview: each half pins its scheme (scheme-* classes, see app.css), so the tokens show that theme. -->
+                        <span class="flex h-16 w-full max-w-32 overflow-hidden rounded-lg border border-line" aria-hidden="true">
+                          {#each t.swatch ? [t.swatch] : ['light', 'dark'] as scheme (scheme)}
+                            <span class="flex flex-1 flex-col gap-1.5 bg-canvas p-2 {scheme === 'dark' ? 'scheme-dark' : 'scheme-light'}">
+                              <span class="h-1.5 w-3/4 rounded-full bg-ink/80"></span>
+                              <span class="h-1.5 w-1/2 rounded-full bg-muted/60"></span>
+                              <span class="mt-auto h-2 w-1/3 rounded-full bg-accent"></span>
+                            </span>
+                          {/each}
+                        </span>
+                        <span class="text-sm">{t.label}</span>
+                        <input type="radio" name="theme" value={t.value} class="peer sr-only" bind:group={theme} onchange={() => setTheme(t.value)} />
+                        <span class="grid size-5 place-items-center rounded-full border border-muted text-transparent peer-checked:border-accent peer-checked:bg-accent peer-checked:text-accent-ink" aria-hidden="true"><Icon name="check" size={14} /></span>
+                      </label>
+                    {/each}
+                  </div>
+                  {#snippet note()}系統目前是{systemDark ? '深色' : '淺色'}。{/snippet}
+                </SettingsGroup>
+              </div>
+            {:else}
+              <SettingsGroup>
+                <label class="row cursor-pointer">
+                  <span class="flex-1">關閉視窗時縮到系統匣</span>
+                  <input type="checkbox" role="switch" class="switch" checked={settings.closeToTray} onchange={(e) => save({ closeToTray: e.currentTarget.checked })} />
+                </label>
+                {#snippet note()}
+                  {settings?.closeToTray
+                    ? '關閉視窗後伺服器繼續運作，手機還是可以傳檔案。要完全結束，請在系統匣圖示上按右鍵選「結束」。'
+                    : '目前關閉視窗會直接結束程式，手機就無法再傳檔案。'}
+                {/snippet}
+              </SettingsGroup>
+              {#if info}
+                <SettingsGroup title="關於">
+                  <p class="row"><span class="flex-1">版本</span><span class="text-muted">{info.version}</span></p>
+                  <p class="row"><span class="shrink-0">設定檔</span><span class="min-w-0 flex-1 text-right text-sm break-all text-muted select-all">{info.settingsPath}</span></p>
+                </SettingsGroup>
+              {/if}
+            {/if}
+          {/if}
         </div>
-      </fieldset>
-    </section>
-
-    <section aria-labelledby="window-title">
-      <h2 id="window-title" class="mb-2.5 text-[15px] font-semibold">視窗</h2>
-      <label class="flex cursor-pointer items-center gap-4 rounded-xl border border-line p-4">
-        <span class="flex-1">
-          <span class="block text-sm font-semibold">關閉視窗時縮到系統匣</span>
-          <span class="mt-1 block text-[13px] text-muted">
-            {settings.closeToTray
-              ? '關閉視窗後伺服器繼續運作，手機還是可以傳檔案。要完全結束，請在系統匣圖示上按右鍵選「結束」。'
-              : '目前關閉視窗會直接結束程式，手機就無法再傳檔案。'}
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={settings.closeToTray}
-          onchange={(e) => save({ closeToTray: e.currentTarget.checked })}
-          class="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-muted/50 transition-colors checked:bg-accent
-            before:absolute before:top-0.75 before:left-0.75 before:size-5.5 before:rounded-full before:bg-white before:shadow before:transition-transform checked:before:translate-x-5
-            motion-reduce:transition-none motion-reduce:before:transition-none"
-        />
-      </label>
-    </section>
-
-    {#if info}
-      <section aria-labelledby="about-title" class="text-[13px] text-muted">
-        <h2 id="about-title" class="sr-only">關於</h2>
-        <p>DropAnything {info.version}</p>
-        <p class="mt-1 flex items-center gap-1.5">
-          <Icon name="settings" size={14} />
-          設定檔：<span class="select-all break-all">{info.settingsPath}</span>
-        </p>
-      </section>
-    {/if}
-  {:else if !app.error}
-    <p class="py-10 text-center text-sm text-muted">讀取中…</p>
-  {/if}
+      </div>
+    {/key}
+  </div>
 </div>

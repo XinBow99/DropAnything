@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockTime, countdown, dayKey, dayLabel, fileKind, formatBytes, formatEta, formatSpeed, kindLabel, percent, splitName } from './format';
+import { categoryLabel, clockTime, countdown, dayKey, dayLabel, fileKind, formatBytes, formatEta, formatSpeed, kindLabel, percent, splitName, toBase64 } from './format';
 
 describe('formatBytes', () => {
   it.each([
@@ -107,5 +107,23 @@ describe('splitName', () => {
     ['.profile', '.profile', ''],
   ])('%s', (name, base, ext) => {
     expect(splitName(name)).toEqual({ base, ext });
+  });
+});
+
+describe('categoryLabel', () => {
+  it('shows the category, or where the photo stands with the model', () => {
+    expect(categoryLabel({ name: 'a.jpg', category: '食物' })).toBe('食物');
+    expect(categoryLabel({ name: 'a.jpg', smart: 'pending' })).toBe('等待分類');
+    expect(categoryLabel({ name: 'a.jpg', smart: 'failed' })).toBe('無法分類');
+    expect(categoryLabel({ name: 'a.jpg', smart: 'unsure' })).toBe('未分類');
+    expect(categoryLabel({ name: 'a.jpg' })).toBe('');
+  });
+});
+
+describe('toBase64', () => {
+  it('encodes bytes, also more than one block', () => {
+    expect(toBase64(new Uint8Array([0xff, 0xd8, 0xff]))).toBe('/9j/');
+    const big = new Uint8Array(100_000).fill(7);
+    expect(Uint8Array.from(atob(toBase64(big)), (c) => c.charCodeAt(0))).toEqual(big);
   });
 });

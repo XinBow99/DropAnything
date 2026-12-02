@@ -73,6 +73,21 @@ export function fileKind(name: string, mime = ''): 'image' | 'video' | 'file' {
   return 'file';
 }
 
+/** Base64 of raw bytes, as Go expects a []byte in JSON. */
+export function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** What the history shows as a file's category; '' shows nothing. */
+export function categoryLabel(item: { name: string; mime?: string; category?: string; smart?: string }): string {
+  if (item.smart === 'pending') return '等待分類';
+  if (item.smart === 'failed') return '無法分類';
+  if (item.smart === 'unsure') return '未分類';
+  return item.category ?? '';
+}
+
 /** 0–100, rounded down so 100 only shows when everything arrived. */
 export function percent(done: number, total: number): number {
   if (total <= 0) return 100;

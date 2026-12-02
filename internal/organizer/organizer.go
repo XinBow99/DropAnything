@@ -7,6 +7,10 @@
 //	video      video/*  → Videos/YYYY/MM/   (by capture date)
 //	generic    anything → Files/YYYY-MM-DD/ (by date received)
 //
+// In smart mode, name and type rules also pick a category folder (smart.go);
+// photos the rules cannot sort start in Photos/YYYY/MM and Recategorize moves
+// them once the model has looked at them.
+//
 // In flat mode everything goes straight into the output folder. Adding a file
 // type means adding a Handler; nothing else changes.
 package organizer
@@ -27,8 +31,7 @@ import (
 const (
 	ModeByDate = "date"
 	ModeFlat   = "flat"
-	// ModeSmart is reserved for content-based sorting (a later version adds
-	// its handlers in front of the by-date ones). Until then it sorts by date.
+	// ModeSmart sorts by category first (smart.go), then like ModeByDate.
 	ModeSmart = "smart"
 )
 
@@ -83,7 +86,11 @@ func New(mode func() string, index Relocator) *Organizer {
 // Organize places f and returns its final path.
 func (o *Organizer) Organize(ctx context.Context, f IncomingFile) (string, error) {
 	switch o.mode() {
-	case ModeByDate, ModeSmart:
+	case ModeSmart:
+		if dir, ok := ruleDir(f); ok {
+			return moveInto(f, dir)
+		}
+	case ModeByDate:
 	default:
 		return o.flat.Organize(ctx, f)
 	}
@@ -200,6 +207,8 @@ func (h livePhotoHandler) Organize(ctx context.Context, f IncomingFile) (string,
 	if !f.LastModified.IsZero() {
 		dirs = append(dirs, filepath.Join(f.OutDir, "Photos", f.LastModified.Local().Format("2006"), f.LastModified.Local().Format("01")))
 	}
+	// The photo may already have moved to a category folder.
+	dirs = append(dirs, categoryDirs(f.OutDir, dirs)...)
 	for _, dir := range dirs {
 		for _, ext := range photoExts {
 			if _, err := os.Stat(filepath.Join(dir, base+ext)); err == nil {

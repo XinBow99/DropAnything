@@ -15,7 +15,8 @@
 <div class="flex h-dvh">
   <Sidebar />
   <!-- relative: absolute children (sr-only labels) stay inside this scroll area instead of stretching the page, which would let the whole window scroll. -->
-  <main class="relative min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-12">
+  <!-- 設定 brings its own two scrolling panes. -->
+  <main class="relative min-w-0 flex-1 {app.screen === 'settings' ? 'overflow-hidden' : 'overflow-y-auto px-10 pt-8 pb-12'}">
     {#if app.screen === 'connect'}
       <Connect />
     {:else if app.screen === 'transfers'}
