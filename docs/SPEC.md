@@ -1,0 +1,98 @@
+# 專案：DropAnything
+
+A fast, private, and cross-platform LAN file sharing app. Transfer files of any format or size directly between devices.
+
+## 目標
+做一個桌面程式，在電腦上跑 server。手機（iPhone / Android）不用安裝 App，用瀏覽器掃 QR code 開啟網頁，就能上傳照片、影片和任何檔案到電腦硬碟。
+MVP 以照片／影片備份為主，但架構要支援任意檔案類型，之後會擴充文字、剪貼簿、網址等。
+
+## MVP 範圍
+- 只做區網連線（含手機熱點、USB 網路共享，這兩種本質上也是區網）
+- 不做：跨網路 / WebRTC / TURN、背景自動備份、相簿瀏覽
+
+## 技術棧
+- 桌面：Go + Wails v2（單一執行檔，含系統匣）
+- 桌面 UI：Svelte（Vite）
+- 手機網頁：TypeScript（Vite），build 後 embed 進 Go 執行檔
+- 上傳：tus 協定（Go 用 github.com/tus/tusd/v2，前端用 tus-js-client）
+- Hash：前端在 Web Worker 用 hash-wasm 算 BLAKE3；server 端用 lukechampine.com/blake3 重算
+- DB：SQLite（modernc.org/sqlite，不用 CGO）
+- QR：github.com/skip2/go-qrcode
+- EXIF：先用 goexif，HEIC/MOV 讀不到拍攝時間就 fallback 到前端傳來的 lastModified
+
+## 模組職責
+- 設定：讀寫使用者設定（port、歸檔規則等）。輸出資料夾（outputDir）由使用者在桌面 UI 選擇（PickOutputDir），所有檔案一律存到 outputDir 底下；預設是「使用者文件/DropAnything」
+- 驗證：一次性 token（10 分鐘過期）換 session
+- 網路：列出網卡，標註 Wi-Fi／熱點／USB，產生對應 IP 的 QR code
+- 上傳：tus 接收；上傳完成後重算 hash 驗證，再交給 organizer
+- 去重：依 hash 判斷檔案是否已存在
+- Organizer：依 MIME 分派給 handler 歸檔（見下方介面）
+- 儲存：SQLite 紀錄檔案與 session
+- 事件：core 把進度推給桌面 UI
+
+## Organizer 介面
+```go
+type Handler interface {
+    Match(mime string) bool
+    Organize(ctx context.Context, f IncomingFile) (dest string, err error)
+}
+```
+- MVP 實作四個 handler：
+  - photo：讀 EXIF，存到 {outputDir}/Photos/YYYY/MM/
+  - video：存到 {outputDir}/Videos/YYYY/MM/
+  - livephoto：同名 HEIC + MOV 配對，存在同一個資料夾
+  - generic：存到 {outputDir}/Files/YYYY-MM-DD/，放在最後兜底
+- 依序比對，第一個 Match 的 handler 負責處理
+- 檔名衝突時加 _1、_2
+- tus 上傳中的暫存檔放在 {outputDir}/.dropanything/tmp/，完成後再 rename 進目標資料夾（同一個磁碟，避免大檔跨磁碟複製）
+- 新增檔案類型只需要加一個 handler，不改其他程式
+
+## HTTP API（手機端）
+- GET  /m/?t=TOKEN    手機網頁
+- POST /api/session   token 換 session
+- POST /api/check     body: [{hash,size,name,mime,lastModified}]，回傳需要上傳的清單
+- *    /files/*       tus 端點（需帶 session，metadata 帶 name/mime/lastModified/hash）
+- GET  /api/status    本次 session 進度
+
+## 手機網頁
+- 兩個按鈕：「照片／影片」（accept="image/*,video/*"）和「任何檔案」（不設 accept）
+- 清單顯示每個檔案的狀態：等待／計算中／上傳中 %／完成／跳過／失敗（可重傳）
+
+## 桌面 UI
+- 頁面：首頁（QR code、IP、網卡切換、server 狀態、目前的 outputDir）、即時進度、設定、歷史紀錄
+- 綁定方法：GetStatus, GetQRCode, ListInterfaces, SetInterface, PickOutputDir, GetSettings, SaveSettings, ListSessions
+- 事件：device:connected, device:disconnected, file:progress, file:done, file:skipped, file:failed
+
+## 資料
+- files：hash（PK）、size、name、mime、kind（photo/video/doc/other）、path（絕對路徑）、taken_at、pair_hash、created_at
+- sessions：id、device、started_at、ended_at、uploaded、skipped、failed
+
+## 關鍵需求
+1. 保留原檔：不能轉檔，EXIF/GPS 要保留。要實測 iOS 選「照片／影片」時會不會把 HEIC 轉成 JPEG，或把 Live Photo 拆開。
+2. 大檔續傳：tus 分塊，手機鎖屏或切 App 回來要能繼續傳。
+3. 去重：先算 hash，再呼叫 /api/check，已存在的跳過。上傳完成後 server 端要重算 hash 驗證。
+4. 手機一次選 1000 個檔案時不能當掉：hash 一次只算 1 到 2 個，上傳併發 2 到 3 個。
+5. server 綁定 0.0.0.0，QR 使用使用者在 UI 選擇的網卡 IP。
+6. 關閉視窗時縮到系統匣，server 繼續執行。
+7. 第一次啟動時提示 Windows 防火牆要按「允許」。
+8. 使用者在 UI 變更 outputDir 時，只影響之後的新檔案，舊檔案不搬移。outputDir 不存在或無法寫入時，UI 要顯示錯誤，server 拒絕上傳。
+
+## 開發階段（每階段完成後停下來，說明怎麼測試）
+- 階段 1（PoC，先不用 Wails）：純 Go CLI + 手機網頁，用 --out 參數指定輸出資料夾，終端機印出 QR，可以上傳、續傳、去重，檔案先直接存到輸出資料夾。驗證 iPhone HEIC / Live Photo / 2GB 影片收到的是原檔。
+- 階段 2：儲存 + organizer（四個 handler）。
+- 階段 3：Wails 桌面 UI（含 outputDir 選擇）+ 系統匣 + 事件推播。
+- 階段 4：打包（Windows exe、Mac app），處理防火牆引導。
+
+## 程式風格
+- Go：小 package、明確的 error 處理，不 panic；關鍵邏輯要有單元測試（dedup、handler 分派、檔名衝突、livephoto 配對）
+- 每個 package 開頭寫一段註解，說明職責
+- 不要自行加入範圍外的功能
+
+## 已確認的決策（2026-12-02）
+- 階段 1 的去重索引存成 JSONL（{outputDir}/.dropanything/index.jsonl），透過 dedup.Store 介面，階段 2 換成 SQLite。
+- 只用 HTTP，不用 HTTPS（自簽憑證會跳警告）。因此 Wake Lock、Service Worker 不可用；頁面提示「上傳中請保持螢幕開啟」，鎖屏後靠 tus 續傳接回。
+- 預設 port 8765。token 被兌換或過期後自動換新並重印 QR，讓第二支手機也能連。
+- session cookie：HttpOnly、SameSite=Strict，存在記憶體（階段 2 進 SQLite）。
+- tus 的 fingerprint 改用檔案 hash，重新選同一個檔案也能續傳。分塊 8 MiB。
+- 前端併發佇列用 vitest 測試（只用在開發）。
+- 階段 1 的 CLI 放在 cmd/dropanything-poc，根目錄留給階段 3 的 Wails 專案。

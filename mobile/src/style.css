@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+  line-height: 1.5;
+  --accent: #0b57d0;
+  --muted: color-mix(in srgb, currentColor 65%, transparent);
+  --line: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+h1 {
+  margin-block: 0 0.25rem;
+  font-size: 1.5rem;
+}
+
+.lead {
+  margin-block: 0 1.25rem;
+  color: var(--muted);
+}
+
+.pickers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.pickers button {
+  min-block-size: 3.5rem;
+  padding: 0.75rem 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: max(1rem, 1em);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pickers button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.summary {
+  margin-block: 1.25rem 0.5rem;
+  color: var(--muted);
+}
+
+.summary:empty {
+  display: none;
+}
+
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.125rem 0.75rem;
+  padding-block: 0.625rem;
+  border-block-end: 1px solid var(--line);
+}
+
+/* A selection can hold 1000+ rows; skip rendering the ones far below the fold. */
+.file:nth-child(n + 16) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 4rem;
+}
+
+.file-name {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.file-status {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.file-meta {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}

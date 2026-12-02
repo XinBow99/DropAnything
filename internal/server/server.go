@@ -1,0 +1,66 @@
+// Package server builds the HTTP handler the phone talks to: the embedded
+// mobile web page under /m/ and, in later steps, the /api and tus endpoints.
+// It only routes and sets headers; the work lives in the other packages.
+package server
+
+import (
+	"errors"
+	"io/fs"
+	"net/http"
+	"strings"
+)
+
+// Config holds what the handler needs.
+type Config struct {
+	// Mobile is the built mobile web app (index.html at its root).
+	Mobile fs.FS
+}
+
+// New returns the root handler.
+func New(cfg Config) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/m/", http.StatusFound)
+	})
+	mux.Handle("GET /m/", mobileHandler(cfg.Mobile))
+	return securityHeaders(mux)
+}
+
+// mobileHandler serves the built page. If the bundle is missing (mobile/ was
+// never built) it says so plainly instead of returning a confusing 404.
+func mobileHandler(dist fs.FS) http.Handler {
+	files := http.StripPrefix("/m/", http.FileServerFS(dist))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := fs.Stat(dist, "index.html"); errors.Is(err, fs.ErrNotExist) {
+			http.Error(w, "mobile web page is not built: run `npm run build` in mobile/ and rebuild", http.StatusServiceUnavailable)
+			return
+		}
+		// Vite puts content-hashed files under assets/, so they never change;
+		// everything else (index.html) must be revalidated after an upgrade.
+		if strings.HasPrefix(r.URL.Path, "/m/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// csp allows only same-origin resources. The page has no inline scripts or
+// styles; 'wasm-unsafe-eval' lets hash-wasm compile its WebAssembly.
+const csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; " +
+	"img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; " +
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		// The page URL carries a one-time token, so never leak it via Referer.
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
+		next.ServeHTTP(w, r)
+	})
+}

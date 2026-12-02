@@ -1,0 +1,8 @@
+# Go build output
+/bin/
+*.exe
+
+# Mobile web app
+mobile/node_modules/
+mobile/dist/*
+!mobile/dist/.gitkeep
