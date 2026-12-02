@@ -160,3 +160,22 @@ func TestSpeedOverRecentWindow(t *testing.T) {
 		t.Fatalf("speed with one sample = %v", got)
 	}
 }
+
+func TestStaleProgressIsIgnored(t *testing.T) {
+	e, _, sess := transferEngine(t)
+	p := upload.Progress{UploadID: "u1", SessionID: sess.ID, Hash: "a", Name: "a.mov", Size: 1000}
+	p.Offset = 800
+	e.uploadProgress(p)
+	p.Offset = 400 // the first request's late "done" event
+	e.uploadProgress(p)
+	if r := row(t, e, "a"); r.Received != 800 {
+		t.Fatalf("received = %d, want 800 (a late, lower offset must not move it back)", r.Received)
+	}
+
+	// A new upload of the same file (a retry after a failure) starts over.
+	e.uploadFailed(upload.Failure{UploadID: "u1", SessionID: sess.ID, Hash: "a", Name: "a.mov", Size: 1000, Reason: "hash mismatch"})
+	e.uploadProgress(upload.Progress{UploadID: "u2", SessionID: sess.ID, Hash: "a", Size: 1000, Offset: 100})
+	if r := row(t, e, "a"); r.Received != 100 || r.State != FileUploading {
+		t.Fatalf("retry = %+v, want uploading from 100", r)
+	}
+}

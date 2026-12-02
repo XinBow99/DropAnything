@@ -66,6 +66,9 @@ type fileState struct {
 	// needed is false for files the computer already had at check time:
 	// they are never sent, so they don't count towards the bytes to receive.
 	needed bool
+	// uploadID is the tus upload last seen for this file (a retry starts a
+	// new one).
+	uploadID string
 }
 
 type sample struct {
@@ -153,6 +156,13 @@ func (e *Engine) uploadProgress(p upload.Progress) {
 		return
 	}
 	fs := d.file(p.Hash, p.Name, p.Size, now)
+	// Events from different requests of one upload can arrive out of order;
+	// a tus offset never goes back, so an older, lower one is stale.
+	if p.UploadID == fs.uploadID && p.Offset < fs.row.Received {
+		e.mu.Unlock()
+		return
+	}
+	fs.uploadID = p.UploadID
 	fs.needed = true
 	fs.row.Received = p.Offset
 	fs.row.Reason = ""
