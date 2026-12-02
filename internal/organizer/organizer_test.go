@@ -295,3 +295,12 @@ func TestMIMEOf(t *testing.T) {
 		}
 	}
 }
+
+func TestSmartModeSortsByDateForNow(t *testing.T) {
+	out := t.TempDir()
+	o := New(func() string { return ModeSmart }, nil)
+	dest, err := o.Organize(context.Background(), incoming(t, out, "IMG_7.JPG", jpegWithDate("2024:03:15 10:30:00"), time.Time{}))
+	if err != nil || rel(t, out, dest) != "Photos/2024/03/IMG_7.JPG" {
+		t.Fatalf("smart mode placed it at %v, %v; want the by-date folder", dest, err)
+	}
+}

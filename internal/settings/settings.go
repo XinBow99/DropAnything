@@ -12,10 +12,13 @@ import (
 	"path/filepath"
 )
 
-// Organize modes for the output folder (the organizer arrives in a later phase).
+// Organize modes for the output folder (see internal/organizer).
 const (
 	OrganizeByDate = "date"
 	OrganizeFlat   = "flat"
+	// OrganizeSmart is reserved for content-based sorting, not built yet; the
+	// UI does not offer it and the organizer treats it as OrganizeByDate.
+	OrganizeSmart = "smart"
 )
 
 // Settings is everything the user can change.
@@ -26,7 +29,7 @@ type Settings struct {
 	Port int `json:"port"`
 	// Interface is the network interface name used for the QR code; "" = automatic.
 	Interface string `json:"interface"`
-	// Organize is OrganizeByDate or OrganizeFlat.
+	// Organize is OrganizeByDate, OrganizeFlat or (reserved) OrganizeSmart.
 	Organize string `json:"organize"`
 	// CloseToTray keeps the server running in the tray when the window closes.
 	CloseToTray bool `json:"closeToTray"`
@@ -71,7 +74,7 @@ func (s Settings) Validate() error {
 		return errors.New("輸出資料夾必須是完整路徑")
 	case s.Port < 1024 || s.Port > 65535:
 		return errors.New("連接埠必須在 1024 到 65535 之間")
-	case s.Organize != OrganizeByDate && s.Organize != OrganizeFlat:
+	case s.Organize != OrganizeByDate && s.Organize != OrganizeFlat && s.Organize != OrganizeSmart:
 		return fmt.Errorf("不支援的整理方式 %q", s.Organize)
 	}
 	return nil

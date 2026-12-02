@@ -93,3 +93,15 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestSmartModeIsAcceptedButNotDefault(t *testing.T) {
+	s := Defaults()
+	s.OutputDir = filepath.Join(t.TempDir(), "out")
+	s.Organize = OrganizeSmart
+	if err := s.Validate(); err != nil {
+		t.Fatalf("reserved smart mode rejected: %v", err)
+	}
+	if Defaults().Organize == OrganizeSmart {
+		t.Fatal("smart mode must not be the default before it exists")
+	}
+}

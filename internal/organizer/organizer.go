@@ -23,10 +23,13 @@ import (
 	"github.com/XinBow99/DropAnything/internal/fsutil"
 )
 
-// Modes, matching settings.OrganizeByDate / settings.OrganizeFlat.
+// Modes, matching settings.OrganizeByDate / OrganizeFlat / OrganizeSmart.
 const (
 	ModeByDate = "date"
 	ModeFlat   = "flat"
+	// ModeSmart is reserved for content-based sorting (a later version adds
+	// its handlers in front of the by-date ones). Until then it sorts by date.
+	ModeSmart = "smart"
 )
 
 // IncomingFile is a fully received, verified upload waiting to be placed.
@@ -79,7 +82,9 @@ func New(mode func() string, index Relocator) *Organizer {
 
 // Organize places f and returns its final path.
 func (o *Organizer) Organize(ctx context.Context, f IncomingFile) (string, error) {
-	if o.mode() != ModeByDate {
+	switch o.mode() {
+	case ModeByDate, ModeSmart:
+	default:
 		return o.flat.Organize(ctx, f)
 	}
 	m := MIMEOf(f.Name, f.MIME)

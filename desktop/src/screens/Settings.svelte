@@ -57,7 +57,7 @@
 
   /** Example layout for each organize mode, shown under the options. */
   function organizePreview(mode: Settings['organize']): string[] {
-    return mode === 'date'
+    return mode !== 'flat'
       ? [
           '├─ Photos/2026/12/IMG_4186.HEIC',
           '├─ Photos/2026/12/IMG_4190.HEIC + IMG_4190.MOV（Live Photo）',
@@ -121,6 +121,16 @@
               <span class="flex flex-col">
                 <span class="text-sm font-medium">全部放在同一個資料夾</span>
                 <span class="text-[13px] text-muted">不分類，檔名重複時自動加上 _1、_2。</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2.5 py-1.5 text-muted" aria-describedby="smart-soon">
+              <input type="radio" name="organize" value="smart" class="mt-0.5 size-4.5" disabled checked={settings.organize === 'smart'} />
+              <span class="flex flex-col">
+                <span class="flex items-center gap-2 text-sm font-medium">
+                  智慧分類
+                  <span id="smart-soon" class="rounded-full bg-surface px-2 py-0.5 text-xs font-medium">之後推出</span>
+                </span>
+                <span class="text-[13px]">依照片和檔案的內容自動分類。</span>
               </span>
             </label>
           </div>

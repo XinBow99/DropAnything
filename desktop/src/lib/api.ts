@@ -84,7 +84,8 @@ export interface Settings {
   outputDir: string;
   port: number;
   interface: string;
-  organize: 'date' | 'flat';
+  /** 'smart' is reserved for a later version and sorts by date for now. */
+  organize: 'date' | 'flat' | 'smart';
   closeToTray: boolean;
   firewallGuideSeen: boolean;
 }
